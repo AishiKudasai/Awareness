@@ -1,0 +1,190 @@
+package com.mlbb.mapawareness.tracking
+
+import com.mlbb.mapawareness.vision.Detection
+import com.mlbb.mapawareness.vision.FrameAnalysis
+import com.mlbb.mapawareness.vision.IndicatorType
+
+/** Simulated-detection checks for the tracker. Plain Kotlin so it runs with or without JUnit. */
+object TrackingSelfTest {
+
+    private fun det(type: IndicatorType, x: Float, y: Float, rec: Float = 0.9f, col: Float = 0.9f) =
+        Detection(type, x, y, 0.04f, rec, col, 100)
+
+    private fun enemy(x: Float, y: Float) = det(IndicatorType.ENEMY, x, y)
+    private fun ally(x: Float, y: Float) = det(IndicatorType.ALLY, x, y)
+
+    private fun frame(t: Long, enemies: List<Detection> = emptyList(), allies: List<Detection> = emptyList()) =
+        FrameAnalysis(t, 344, 336, enemies, allies, emptyList(), 1f)
+
+    private fun near(a: Float, b: Float, tol: Float = 0.005f) = Math.abs(a - b) <= tol
+
+    fun runAll(): List<String> {
+        val fails = ArrayList<String>()
+        fun check(ok: Boolean, msg: String) { if (!ok) fails.add(msg) }
+
+        // 1. Steady movement to the right: stable id, east, ~0.1/s, high direction confidence.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..7) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.30f + 0.02f * k, 0.5f))))
+            val e = s.of(IndicatorType.ENEMY)
+            check(e.size == 1, "t1 expected 1 track got " + e.size)
+            val t = e.firstOrNull()
+            if (t != null) {
+                check(t.id == 1 && t.visibility == Visibility.VISIBLE, "t1 id/visibility")
+                check(t.observationCount == 8, "t1 obs count " + t.observationCount)
+                check(near(t.previousObserved?.x ?: -1f, 0.42f), "t1 previous position")
+                val mv = t.movement
+                check(mv != null && !mv.stationary && mv.compass == Compass8.E, "t1 compass " + mv?.compass)
+                check(mv != null && mv.speed in 0.08f..0.12f, "t1 speed " + mv?.speed)
+                check(mv != null && mv.directionConfidence >= 0.7f, "t1 dir confidence " + mv?.directionConfidence)
+            }
+        }
+
+        // 2. Two enemies passing each other keep their own ids.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..9) {
+                s = m.update(frame(1000L + 200L * k, listOf(enemy(0.20f + 0.02f * k, 0.30f), enemy(0.60f - 0.02f * k, 0.40f))))
+            }
+            val e = s.of(IndicatorType.ENEMY)
+            check(e.size == 2, "t2 expected 2 got " + e.size)
+            val a = e.firstOrNull { it.id == 1 }
+            val b = e.firstOrNull { it.id == 2 }
+            check(a != null && near(a.lastObserved.y, 0.30f) && near(a.lastObserved.x, 0.38f), "t2 track 1 swapped")
+            check(b != null && near(b.lastObserved.y, 0.40f) && near(b.lastObserved.x, 0.42f), "t2 track 2 swapped")
+        }
+
+        // 3. A one-frame detection never becomes a track and consumes no id.
+        run {
+            val m = TrackingManager()
+            m.update(frame(1000, listOf(enemy(0.5f, 0.5f))))
+            var s = m.update(frame(1200))
+            check(s.tracks.isEmpty(), "t3 false positive reported")
+            m.update(frame(1400, listOf(enemy(0.2f, 0.2f))))
+            s = m.update(frame(1600, listOf(enemy(0.2f, 0.2f))))
+            check(s.tracks.size == 1 && s.tracks[0].id == 1, "t3 id should be 1 got " + s.tracks.firstOrNull()?.id)
+        }
+
+        // 4. One missed frame is a dropout, not a disappearance.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.5f, 0.5f))))
+            var s = m.update(frame(1600))
+            check(s.tracks.size == 1 && s.tracks[0].visibility == Visibility.RECENTLY_LOST, "t4 expected RECENTLY_LOST")
+            s = m.update(frame(1800, listOf(enemy(0.5f, 0.5f))))
+            check(s.tracks.size == 1 && s.tracks[0].visibility == Visibility.VISIBLE && s.tracks[0].id == 1, "t4 should recover same id")
+            check(!s.tracks[0].reacquired, "t4 should not be flagged reacquired")
+        }
+
+        // 5. Disappearance: last observed kept, nothing invented, then expiry.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.30f + 0.02f * k, 0.5f))))
+            var s = m.update(frame(1600))
+            for (t in longArrayOf(1800, 2000, 2200)) s = m.update(frame(t))
+            val tr = s.tracks.firstOrNull()
+            check(tr != null && tr.visibility == Visibility.UNOBSERVED, "t5 expected UNOBSERVED")
+            check(tr != null && near(tr.lastObserved.x, 0.34f) && tr.lastObserved.timestampMs == 1400L, "t5 last observed changed")
+            check(tr != null && tr.unobservedForMs == 800L, "t5 unobservedFor " + tr?.unobservedForMs)
+            s = m.update(frame(1400L + 90_500L))
+            check(s.tracks.isEmpty(), "t5 should expire")
+        }
+
+        // 6. Reappearance: near = same track (flagged), far = new track.
+        run {
+            fun unobservedManager(): TrackingManager {
+                val m = TrackingManager()
+                for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.5f, 0.5f))))
+                for (t in longArrayOf(1600, 1800, 2000, 2200)) m.update(frame(t))
+                return m
+            }
+            val m1 = unobservedManager()
+            val s1 = m1.update(frame(3000, listOf(enemy(0.53f, 0.5f))))
+            check(s1.tracks.size == 1 && s1.tracks[0].id == 1 && s1.tracks[0].reacquired, "t6 near reappearance")
+
+            val m2 = unobservedManager()
+            m2.update(frame(3000, listOf(enemy(0.95f, 0.1f))))
+            val s2 = m2.update(frame(3200, listOf(enemy(0.95f, 0.1f))))
+            val old = s2.tracks.firstOrNull { it.id == 1 }
+            val fresh = s2.tracks.firstOrNull { it.id == 2 }
+            check(s2.tracks.size == 2, "t6 far expected 2 tracks got " + s2.tracks.size)
+            check(old != null && old.visibility == Visibility.UNOBSERVED, "t6 old track should stay unobserved")
+            check(fresh != null && fresh.visibility == Visibility.VISIBLE, "t6 new track visible")
+        }
+
+        // 7. Overlap: two indicators merge into one blob; the other is not declared missing too early.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.5f), enemy(0.56f, 0.5f))))
+            var s = m.update(null)
+            for (k in 0..6) s = m.update(frame(1600L + 200L * k, listOf(enemy(0.53f, 0.5f))))
+            check(s.tracks.size == 2, "t7 expected 2 tracks during overlap got " + s.tracks.size)
+            val lost = s.tracks.filter { it.visibility != Visibility.VISIBLE }
+            check(lost.size == 1 && lost[0].visibility == Visibility.RECENTLY_LOST && lost[0].possiblyOccluded, "t7 occluded track state")
+            s = m.update(frame(3000, listOf(enemy(0.48f, 0.5f), enemy(0.58f, 0.5f))))
+            check(s.tracks.size == 2 && s.tracks.all { it.visibility == Visibility.VISIBLE }, "t7 should resume both")
+        }
+
+        // 8. Stationary indicator: no direction.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..7) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.5f + (if (k % 2 == 0) 0.001f else -0.001f), 0.5f))))
+            val mv = s.tracks.firstOrNull()?.movement
+            check(mv != null && mv.stationary && mv.angleDeg == null && mv.compass == null, "t8 stationary")
+        }
+
+        // 9. Unreadable minimap (null analysis) changes nothing.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.5f, 0.5f))))
+            val before = m.update(null)
+            val after = m.update(null)
+            check(before.tracks.size == 1 && after.tracks.size == 1, "t9 track count")
+            check(after.tracks[0].visibility == Visibility.VISIBLE && after.timestampMs == 1400L, "t9 state changed by null frame")
+        }
+
+        // 10. At most 5 indicators per team.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..3) {
+                val list = (0..5).map { enemy(0.1f + 0.15f * it, 0.5f) }
+                s = m.update(frame(1000L + 200L * k, list))
+            }
+            check(s.of(IndicatorType.ENEMY).size == 5, "t10 expected 5 got " + s.of(IndicatorType.ENEMY).size)
+        }
+
+        // 11. Confidence/movement only with enough observations.
+        run {
+            val m = TrackingManager()
+            m.update(frame(1000, listOf(enemy(0.30f, 0.5f))))
+            var s = m.update(frame(1200, listOf(enemy(0.32f, 0.5f))))
+            check(s.tracks.size == 1 && s.tracks[0].movement == null && s.tracks[0].positionConfidence == null, "t11 should be insufficient at 2 obs")
+            s = m.update(frame(1400, listOf(enemy(0.34f, 0.5f))))
+            check(s.tracks[0].positionConfidence != null && s.tracks[0].movement != null, "t11 should be available at 3 obs")
+        }
+
+        // 12. History retention and size limit.
+        run {
+            val h = ObservationHistory(1000, 5)
+            for (k in 0..7) h.add(Observation(100L * k, 0.5f, 0.5f, 0.9f, 0.9f))
+            check(h.size == 5, "t12 max points " + h.size)
+            h.prune(1650)
+            check(h.size == 1 && h.all()[0].timestampMs == 700L, "t12 retention " + h.size)
+        }
+
+        // 13. Allies are tracked separately; upward motion = N.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..7) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.8f, 0.8f)), listOf(ally(0.3f, 0.7f - 0.02f * k))))
+            val a = s.of(IndicatorType.ALLY).firstOrNull()
+            check(s.of(IndicatorType.ENEMY).size == 1 && a != null, "t13 separate teams")
+            check(a != null && a.movement?.compass == Compass8.N, "t13 ally compass " + a?.movement?.compass)
+        }
+        return fails
+    }
+}

@@ -1,0 +1,99 @@
+package com.mlbb.mapawareness.tracking
+
+import com.mlbb.mapawareness.vision.Detection
+import kotlin.math.hypot
+import kotlin.math.min
+
+/** Mutable per-indicator state. Internal to the tracking package. */
+internal class MutableTrack(
+    val type: com.mlbb.mapawareness.vision.IndicatorType,
+    val firstSeenMs: Long,
+    config: TrackingConfig
+) {
+    var id = 0 // assigned on confirmation, so discarded false positives never consume IDs
+    var confirmed = false
+    var drop = false
+    var visibility = Visibility.VISIBLE
+    var lastObserved: Observation? = null
+    var previousObserved: Observation? = null
+    var lastSeenMs = firstSeenMs
+    var observationCount = 0
+    var consecutiveHits = 0
+    var smoothedX = 0f
+    var smoothedY = 0f
+    var classificationConfidence = 0f
+    var possiblyOccluded = false
+    var reacquired = false
+    val history = ObservationHistory(config.historyRetentionMs, config.historyMaxPoints)
+
+    fun observe(d: Detection, now: Long, config: TrackingConfig) {
+        val wasUnobserved = visibility == Visibility.UNOBSERVED
+        val o = Observation(now, d.x, d.y, d.recognitionConfidence, d.colorConfidence)
+        history.add(o)
+        previousObserved = lastObserved
+        lastObserved = o
+        lastSeenMs = now
+        if (observationCount == 0) {
+            smoothedX = d.x
+            smoothedY = d.y
+            classificationConfidence = d.colorConfidence
+        } else {
+            val a = config.smoothing
+            smoothedX = a * d.x + (1 - a) * smoothedX
+            smoothedY = a * d.y + (1 - a) * smoothedY
+            classificationConfidence = 0.7f * classificationConfidence + 0.3f * d.colorConfidence
+        }
+        observationCount++
+        consecutiveHits++
+        if (!confirmed && consecutiveHits >= config.confirmHits) confirmed = true
+        visibility = Visibility.VISIBLE
+        possiblyOccluded = false
+        if (wasUnobserved) reacquired = true
+    }
+
+    fun markMissed(now: Long, currentDetections: List<Detection>, config: TrackingConfig) {
+        consecutiveHits = 0
+        if (!confirmed) {
+            drop = true // never confirmed: treat as a one-off recognition error
+            return
+        }
+        val last = lastObserved ?: return
+        possiblyOccluded = currentDetections.any {
+            hypot(it.x - last.x, it.y - last.y) < config.overlapRadius
+        }
+        val grace = if (possiblyOccluded) config.occlusionGraceMs else config.graceMs
+        visibility = if (now - lastSeenMs <= grace) Visibility.RECENTLY_LOST else Visibility.UNOBSERVED
+    }
+}
+
+private class Candidate(val track: Int, val det: Int, val cost: Float)
+
+/** Greedy nearest-first assignment with distance gating. */
+internal object TrackAssociator {
+
+    /** Returns, for each track, the index of its matched detection or -1. */
+    fun match(tracks: List<MutableTrack>, dets: List<Detection>, now: Long, cfg: TrackingConfig): IntArray {
+        val result = IntArray(tracks.size) { -1 }
+        val candidates = ArrayList<Candidate>()
+        for (i in tracks.indices) {
+            val t = tracks[i]
+            val last = t.lastObserved ?: continue
+            val dtMs = now - t.lastSeenMs
+            if (t.visibility == Visibility.UNOBSERVED && dtMs > cfg.reacquireWindowMs) continue
+            val gate = min(cfg.gateBase + cfg.maxSpeed * (dtMs / 1000f), cfg.reacquireMaxDist)
+            val penalty = if (t.visibility == Visibility.UNOBSERVED) 0.02f else 0f
+            for (j in dets.indices) {
+                val dist = hypot(dets[j].x - last.x, dets[j].y - last.y)
+                if (dist <= gate) candidates.add(Candidate(i, j, dist + penalty))
+            }
+        }
+        candidates.sortBy { it.cost }
+        val detTaken = BooleanArray(dets.size)
+        for (c in candidates) {
+            if (result[c.track] != -1 || detTaken[c.det]) continue
+            result[c.track] = c.det
+            detTaken[c.det] = true
+        }
+        return result
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy">#0B1426</color>
+    <color name="navy_light">#16243F</color>
+    <color name="ally_blue">#3D8BFF</color>
+    <color name="enemy_red">#FF4D4D</color>
+    <color name="player_green">#3DDC84</color>
+    <color name="estimate_yellow">#FFD54F</color>
+    <color name="warning_orange">#FF9800</color>
+</resources>

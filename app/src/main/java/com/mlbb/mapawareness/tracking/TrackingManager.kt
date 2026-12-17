@@ -1,0 +1,120 @@
+package com.mlbb.mapawareness.tracking
+
+import com.mlbb.mapawareness.vision.Detection
+import com.mlbb.mapawareness.vision.FrameAnalysis
+import com.mlbb.mapawareness.vision.IndicatorType
+
+/**
+ * Turns per-frame detections into tracks with history. Independent of the UI.
+ *
+ * Rules that keep it honest:
+ *  - A new indicator must be seen in [TrackingConfig.confirmHits] consecutive analyses
+ *    before it is reported (removes one-frame recognition errors).
+ *  - When an indicator is not seen, its LAST OBSERVED position is kept and marked as such.
+ *    No position is ever invented for a track that is not visible.
+ *  - A frame with no usable minimap (analysis == null) carries no information, so it
+ *    changes nothing: tracks are not marked missing just because the screen was unreadable.
+ */
+class TrackingManager(private val config: TrackingConfig = TrackingConfig()) {
+    private val movement = MovementTracker(config)
+    private val tracks = ArrayList<MutableTrack>()
+    private var nextId = 1
+    private var lastTs = 0L
+
+    fun reset() {
+        tracks.clear()
+        lastTs = 0L
+    }
+
+    fun update(analysis: FrameAnalysis?): TrackingSnapshot {
+        if (analysis == null) return snapshot(lastTs)
+        val now = analysis.timestampMs
+        if (now < lastTs) reset() // clock went backwards: old state is meaningless
+        lastTs = now
+        step(IndicatorType.ENEMY, analysis.enemies, now)
+        step(IndicatorType.ALLY, analysis.allies, now)
+        return snapshot(now)
+    }
+
+    /** Actual past observations of a track, oldest first (for movement trails). */
+    fun history(trackId: Int): List<Observation> =
+        tracks.firstOrNull { it.id == trackId }?.history?.all() ?: emptyList()
+
+    private fun step(type: IndicatorType, dets: List<Detection>, now: Long) {
+        val mine = tracks.filter { it.type == type }
+        val match = TrackAssociator.match(mine, dets, now, config)
+        val used = BooleanArray(dets.size)
+
+        for (i in mine.indices) {
+            val d = match[i]
+            if (d < 0) continue
+            used[d] = true
+            val t = mine[i]
+            t.observe(dets[d], now, config)
+            confirmIfNeeded(t)
+        }
+        for (j in dets.indices) {
+            if (!used[j]) spawn(type, dets[j], now)
+        }
+        for (i in mine.indices) {
+            if (match[i] < 0) mine[i].markMissed(now, dets, config)
+        }
+        tracks.removeAll { it.type == type && (it.drop || now - it.lastSeenMs > config.expireMs) }
+        for (t in tracks) if (t.type == type) t.history.prune(now)
+    }
+
+    private fun spawn(type: IndicatorType, d: Detection, now: Long) {
+        val sameType = tracks.filter { it.type == type }
+        if (sameType.size >= config.maxTracksPerType) {
+            // A team has a fixed number of heroes. Make room only by retiring the
+            // longest-unobserved track; otherwise ignore the extra indicator.
+            val victim = sameType
+                .filter { it.visibility == Visibility.UNOBSERVED }
+                .minByOrNull { it.lastSeenMs } ?: return
+            tracks.remove(victim)
+        }
+        val t = MutableTrack(type, now, config)
+        t.observe(d, now, config)
+        confirmIfNeeded(t)
+        tracks.add(t)
+    }
+
+    private fun confirmIfNeeded(t: MutableTrack) {
+        if (t.confirmed && t.id == 0) t.id = nextId++
+    }
+
+    private fun snapshot(now: Long): TrackingSnapshot {
+        val out = ArrayList<TrackSnapshot>()
+        for (t in tracks) {
+            if (!t.confirmed || t.id == 0) continue
+            val last = t.lastObserved ?: continue
+            val est = movement.estimate(t.history.window(t.lastSeenMs, config.directionWindowMs))
+            val recent = t.history.all().takeLast(5)
+            val posConf = if (t.observationCount >= config.minDirectionSamples && recent.isNotEmpty()) {
+                recent.map { it.recognitionConfidence }.average().toFloat()
+            } else null
+            out.add(
+                TrackSnapshot(
+                    id = t.id,
+                    type = t.type,
+                    visibility = t.visibility,
+                    lastObserved = last,
+                    previousObserved = t.previousObserved,
+                    firstSeenMs = t.firstSeenMs,
+                    lastSeenMs = t.lastSeenMs,
+                    unobservedForMs = if (t.visibility == Visibility.VISIBLE) 0L else now - t.lastSeenMs,
+                    observationCount = t.observationCount,
+                    smoothedX = t.smoothedX,
+                    smoothedY = t.smoothedY,
+                    movement = est,
+                    positionConfidence = posConf,
+                    classificationConfidence = t.classificationConfidence,
+                    possiblyOccluded = t.possiblyOccluded,
+                    reacquired = t.reacquired
+                )
+            )
+        }
+        out.sortBy { it.id }
+        return TrackingSnapshot(now, out)
+    }
+}
