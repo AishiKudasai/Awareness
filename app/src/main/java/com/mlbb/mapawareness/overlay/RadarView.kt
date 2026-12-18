@@ -57,6 +57,8 @@ class RadarView(context: Context) : View(context) {
     private val rawAlly = stroke("#3D8BFF", 1f, 110)
     private val trackEnemy = stroke("#FF4D4D", 2.5f)
     private val trackAlly = stroke("#3D8BFF", 2.5f)
+    private val rawUnknown = stroke("#FFFFFF", 1f, 110)
+    private val trackUnknown = stroke("#FFFFFF", 2.5f)
     private val estimate = stroke("#FFD54F", 2f)
     private val regionPaint = stroke("#FF9800", 1.5f).apply {
         pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
@@ -111,6 +113,7 @@ class RadarView(context: Context) : View(context) {
                 }
                 a.enemies.forEach { rawCircle(canvas, it, rawEnemy, left, mapW, mapH) }
                 a.allies.forEach { rawCircle(canvas, it, rawAlly, left, mapW, mapH) }
+                a.unclassified.forEach { rawCircle(canvas, it, rawUnknown, left, mapW, mapH) }
             }
             s.tracking?.tracks?.filter { it.visibility == Visibility.VISIBLE }?.forEach {
                 drawTrack(canvas, it, left, mapW, mapH)
@@ -125,12 +128,13 @@ class RadarView(context: Context) : View(context) {
             lines.add("Crop is not a usable minimap")
             lines.add("Check calibration")
         } else if (a != null) {
-            lines.add("Seen: enemies " + a.enemies.size + "  allies " + a.allies.size)
+            lines.add("Seen: E " + a.enemies.size + "  A " + a.allies.size + "  H? " + a.unclassified.size)
             val tr = snapshot?.tracking
             if (tr != null) {
                 lines.add(
-                    "Tracks: E " + tr.of(IndicatorType.ENEMY).size + "(" + tr.visible(IndicatorType.ENEMY).size +
-                        " vis)  A " + tr.of(IndicatorType.ALLY).size + "(" + tr.visible(IndicatorType.ALLY).size + " vis)"
+                    "Tracks vis: E " + tr.visible(IndicatorType.ENEMY).size +
+                        "  A " + tr.visible(IndicatorType.ALLY).size +
+                        "  H? " + tr.visible(IndicatorType.UNKNOWN).size
                 )
             }
             lines.add("Analysis " + String.format("%.1f", a.processingMs) + " ms")
@@ -149,10 +153,19 @@ class RadarView(context: Context) : View(context) {
     private fun drawTrack(c: Canvas, t: TrackSnapshot, left: Float, mapW: Float, mapH: Float) {
         val cx = left + t.lastObserved.x * mapW
         val cy = t.lastObserved.y * mapH
-        val enemy = t.type == IndicatorType.ENEMY
-        val r = 9f * density
-        c.drawCircle(cx, cy, r, if (enemy) trackEnemy else trackAlly)
-        c.drawText((if (enemy) "E" else "A") + t.id, cx + r, cy - r / 2f, labelPaint)
+        val r = 11f * density
+        val paint = when (t.type) {
+            IndicatorType.ENEMY -> trackEnemy
+            IndicatorType.ALLY -> trackAlly
+            IndicatorType.UNKNOWN -> trackUnknown
+        }
+        val tag = when (t.type) {
+            IndicatorType.ENEMY -> "E"
+            IndicatorType.ALLY -> "A"
+            IndicatorType.UNKNOWN -> "H?"
+        }
+        c.drawCircle(cx, cy, r, paint)
+        c.drawText(tag + t.id, cx + r, cy - r / 2f, labelPaint)
 
         // Movement ESTIMATE (yellow), only when direction is reasonably supported by observations.
         val mv = t.movement

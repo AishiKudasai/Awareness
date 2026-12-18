@@ -49,3 +49,21 @@ no indicators because nothing is detected.
   reappearance, overlap, false positives, team cap, retention). Not verified on real gameplay.
 - The player's own indicator is not yet distinguished from allies (planned later).
 - Missing-enemy alerts and trail drawing arrive in Phase 4/5.
+
+## Phase 3b (detector rebuilt from a real screenshot)
+Real-screenshot finding: the original colour-blob detector reported TOWER icons (and could
+report bases and objective pits) as heroes. Hero icons are circular portraits, so recognition
+is now geometric (`vision/HeroIconDetector.kt`):
+1. Sobel edges + circular Hough voting over the hero radius range.
+2. Verification: edge coverage around the circle and portrait-like detail inside
+   (flat discs and towers fail).
+3. Team is classified separately from the rim colour (red ~hue 351-3, blue ~hue 192-206,
+   measured on a real minimap). If no clear team rim is found the icon is reported as
+   H? (hero icon, team unknown): no team is claimed.
+- Minimap box and Lord/Turtle regions were re-measured on the real 2392x1080 screenshot.
+  Lord marker is top-left, Turtle marker bottom-right (verify the orientation on your side).
+- Verified on the real crop: exactly one hero icon (the player's) at the right place, zero
+  enemy/ally claims, at two sensitivity levels. About 14 ms per analysis on a desktop JVM.
+- NOT verified: actual enemy/ally hero icons (none were visible in the screenshot), so team
+  classification is validated only on synthetic icons. Your own icon is not yet told apart
+  from other heroes. Detected position can be off by up to ~2% of the map width.

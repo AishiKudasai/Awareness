@@ -45,14 +45,18 @@ data class MinimapCalibration(
         listOf(ObjectiveId.TURTLE to turtle, ObjectiveId.LORD to lord)
 
     companion object {
-        /** From the user's 1536x694 reference screenshot: x=28, y=4, 220x216 px. */
-        val DEFAULT_MINIMAP = NormRect(28f / 1536f, 4f / 694f, 220f / 1536f, 216f / 694f)
+        /**
+         * Measured on a real 2392x1080 screenshot: the minimap spans x 45..385, y 8..349.
+         * Normalized, so it scales to other resolutions.
+         */
+        val DEFAULT_MINIMAP = NormRect(45f / 2392f, 8f / 1080f, 340f / 2392f, 341f / 1080f)
 
         /**
-         * UNVERIFIED estimates; they must be checked against the real map on the
-         * calibration screen. The radar draws them so the user can see and fix them.
+         * Measured on the same screenshot: the pink Lord marker sits top-left and the pink
+         * Turtle marker bottom-right, each inside a teal pit circle. The map may be oriented
+         * differently for the other side, so verify with SNAP on the calibration screen.
          */
-        val DEFAULT_TURTLE = NormRect(0.27f, 0.22f, 0.20f, 0.20f)
-        val DEFAULT_LORD = NormRect(0.53f, 0.58f, 0.20f, 0.20f)
+        val DEFAULT_LORD = NormRect(0.205f, 0.19f, 0.22f, 0.22f)
+        val DEFAULT_TURTLE = NormRect(0.571f, 0.576f, 0.22f, 0.22f)
     }
 }

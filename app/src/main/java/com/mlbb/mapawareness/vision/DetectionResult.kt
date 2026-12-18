@@ -1,6 +1,7 @@
 package com.mlbb.mapawareness.vision
 
-enum class IndicatorType { ENEMY, ALLY }
+/** UNKNOWN = a hero icon whose team could not be determined from its rim colour. */
+enum class IndicatorType { ENEMY, ALLY, UNKNOWN }
 
 /**
  * One recognized indicator on the minimap.
@@ -25,7 +26,8 @@ data class ObjectiveReading(
     val id: ObjectiveId,
     val region: NormRect,
     val visibleEnemies: Int,
-    val visibleAllies: Int
+    val visibleAllies: Int,
+    val visibleUnclassified: Int = 0
 )
 
 data class FrameAnalysis(
@@ -35,5 +37,7 @@ data class FrameAnalysis(
     val enemies: List<Detection>,
     val allies: List<Detection>,
     val objectives: List<ObjectiveReading>,
-    val processingMs: Float
+    val processingMs: Float,
+    /** Hero icons found but not classified as enemy or ally. */
+    val unclassified: List<Detection> = emptyList()
 )

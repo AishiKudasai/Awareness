@@ -33,6 +33,7 @@ class TrackingManager(private val config: TrackingConfig = TrackingConfig()) {
         lastTs = now
         step(IndicatorType.ENEMY, analysis.enemies, now)
         step(IndicatorType.ALLY, analysis.allies, now)
+        step(IndicatorType.UNKNOWN, analysis.unclassified, now)
         return snapshot(now)
     }
 

@@ -9,14 +9,16 @@ class ObjectiveDetector {
     fun read(
         calibration: MinimapCalibration,
         enemies: List<Detection>,
-        allies: List<Detection>
+        allies: List<Detection>,
+        unclassified: List<Detection> = emptyList()
     ): List<ObjectiveReading> =
         calibration.objectiveRegions().map { (id, region) ->
             ObjectiveReading(
                 id = id,
                 region = region,
                 visibleEnemies = enemies.count { region.contains(it.x, it.y) },
-                visibleAllies = allies.count { region.contains(it.x, it.y) }
+                visibleAllies = allies.count { region.contains(it.x, it.y) },
+                visibleUnclassified = unclassified.count { region.contains(it.x, it.y) }
             )
         }
 }

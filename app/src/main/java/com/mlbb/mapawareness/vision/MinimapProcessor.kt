@@ -2,8 +2,7 @@ package com.mlbb.mapawareness.vision
 
 /** Runs the whole recognition pipeline on one cropped minimap. Pure Kotlin, no Android types. */
 class MinimapProcessor(
-    private val enemyDetector: EnemyDetector = EnemyDetector(),
-    private val allyDetector: AllyDetector = AllyDetector(),
+    private val heroDetector: HeroIconDetector = HeroIconDetector(),
     private val objectiveDetector: ObjectiveDetector = ObjectiveDetector()
 ) {
     private var hsv: HsvImage? = null
@@ -18,10 +17,12 @@ class MinimapProcessor(
         ImageAnalyzer.toHsv(frame, img)
 
         val config = DetectionConfig.forSensitivity(calibration.sensitivity)
-        val enemies = enemyDetector.detect(img, config)
-        val allies = allyDetector.detect(img, config)
-        val objectives = objectiveDetector.read(calibration, enemies, allies)
+        val heroes = heroDetector.detect(frame, img, config)
+        val enemies = heroes.filter { it.type == IndicatorType.ENEMY }
+        val allies = heroes.filter { it.type == IndicatorType.ALLY }
+        val unclassified = heroes.filter { it.type == IndicatorType.UNKNOWN }
+        val objectives = objectiveDetector.read(calibration, enemies, allies, unclassified)
         val ms = (System.nanoTime() - start) / 1_000_000f
-        return FrameAnalysis(timestampMs, frame.width, frame.height, enemies, allies, objectives, ms)
+        return FrameAnalysis(timestampMs, frame.width, frame.height, enemies, allies, objectives, ms, unclassified)
     }
 }
