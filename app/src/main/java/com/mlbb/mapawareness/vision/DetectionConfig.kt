@@ -1,9 +1,9 @@
 package com.mlbb.mapawareness.vision
 
 /**
- * Thresholds for hero-icon recognition. Score/coverage defaults were set from one real
- * minimap: the player hero scored ~1.95 (coverage 0.90-0.96); towers, bases, the Lord and
- * Turtle markers and map pits scored 1.21 or lower.
+ * Thresholds for hero-icon recognition, set from two real minimap screenshots analysed at
+ * half resolution: all 7 real hero icons scored 3.34 or higher; every decoy (towers, bases,
+ * jungle markers, Lord/Turtle markers, map pits) scored 2.46 or lower.
  * Radii are fractions of the minimap width
  * (measured on a real MLBB minimap: a hero portrait is about 0.12 of the width across,
  * i.e. radius about 0.06; towers are about 0.07 across and are NOT circles).
@@ -12,20 +12,22 @@ data class DetectionConfig(
     val minRadiusFrac: Float = 0.045f,
     val maxRadiusFrac: Float = 0.085f,
     /** Sobel magnitude (0..~1000) above which a pixel counts as an edge. */
-    val edgeThreshold: Float = 110f,
+    val edgeThreshold: Float = 90f,
     /** Circle-vote score per circumference. */
-    val minVoteScore: Float = 1.5f,
+    val minVoteScore: Float = 2.85f,
     /** Fraction of the circumference with a radial edge. */
-    val minCoverage: Float = 0.72f,
+    val minCoverage: Float = 0.75f,
     /** A portrait has detail inside; flat circles (map pits) do not. Luminance std dev, 0..255. */
-    val minInteriorStd: Float = 22f,
-    val minRecognition: Float = 0.6f,
-    /** Rim colour classification (hue in degrees). Measured: red ~351..3, blue ~192..206. */
+    val minInteriorStd: Float = 21f,
+    val minRecognition: Float = 0.62f,
+    /** Rim colours (hue, degrees), measured on real icons: enemy 330-360, ally 190-210, self 120-160. */
     val minSaturation: Float = 0.5f,
     val minValue: Float = 0.45f,
-    /** Share of the scanned band that must be team-coloured, and in how many of 12 sectors. */
+    /** Share of the scanned band that must be rim-coloured, and the share of visible sectors it must wrap. */
     val classifyMinFraction: Float = 0.10f,
-    val classifyMinSectors: Int = 6
+    val classifySectorFraction: Float = 0.5f,
+    /** Analyse at 1/downscale size. 2 is about 8x cheaper than 1 (measured: 143 ms on the phone at 1). */
+    val downscale: Int = 2
 ) {
     companion object {
         private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
@@ -34,12 +36,12 @@ data class DetectionConfig(
         fun forSensitivity(sensitivity: Float): DetectionConfig {
             val s = sensitivity.coerceIn(0f, 1f)
             return DetectionConfig(
-                minVoteScore = lerp(1.8f, 1.2f, s),
-                minCoverage = lerp(0.85f, 0.6f, s),
-                minInteriorStd = lerp(30f, 15f, s),
-                minRecognition = lerp(0.7f, 0.5f, s),
+                minVoteScore = lerp(3.1f, 2.6f, s),
+                minCoverage = lerp(0.8f, 0.65f, s),
+                minInteriorStd = lerp(26f, 16f, s),
+                minRecognition = lerp(0.7f, 0.55f, s),
                 classifyMinFraction = lerp(0.14f, 0.07f, s),
-                classifyMinSectors = lerp(8f, 5f, s).toInt()
+                classifySectorFraction = lerp(0.67f, 0.4f, s)
             )
         }
     }

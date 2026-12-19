@@ -67,3 +67,15 @@ is now geometric (`vision/HeroIconDetector.kt`):
 - NOT verified: actual enemy/ally hero icons (none were visible in the screenshot), so team
   classification is validated only on synthetic icons. Your own icon is not yet told apart
   from other heroes. Detected position can be off by up to ~2% of the map width.
+
+## Phase 3c (calibrated on two real screenshots with all icon types)
+- Rim colours measured on real icons: ENEMY = pink-red (hue ~330-360), ALLY = blue (~190-210),
+  SELF = green (~120-160). SELF is the player's own icon (seen at the fountain, ring cut by the
+  map edge). A rim matching none of these is reported as H? (no team claimed).
+- Analysis runs at half resolution (positions are normalized, so results are unchanged):
+  143 ms per analysis on the phone before; about 5 ms on a desktop JVM now.
+- Thresholds come from the data: all 7 real hero icons scored >= 3.34, every decoy (towers, bases,
+  jungle markers, Lord/Turtle markers, pits) <= 2.46. Regression tests use both real crops
+  (`app/src/test/resources/real_minimap_0*.png`).
+- Limits: two screenshots only; hero icons at the very edge of the map may be missed or
+  classified less confidently; team classification needs the rim colour to wrap around the icon.

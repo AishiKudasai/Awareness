@@ -58,6 +58,8 @@ class RadarView(context: Context) : View(context) {
     private val trackEnemy = stroke("#FF4D4D", 2.5f)
     private val trackAlly = stroke("#3D8BFF", 2.5f)
     private val rawUnknown = stroke("#FFFFFF", 1f, 110)
+    private val rawSelf = stroke("#3DDC84", 1f, 110)
+    private val trackSelf = stroke("#3DDC84", 2.5f)
     private val trackUnknown = stroke("#FFFFFF", 2.5f)
     private val estimate = stroke("#FFD54F", 2f)
     private val regionPaint = stroke("#FF9800", 1.5f).apply {
@@ -114,6 +116,7 @@ class RadarView(context: Context) : View(context) {
                 a.enemies.forEach { rawCircle(canvas, it, rawEnemy, left, mapW, mapH) }
                 a.allies.forEach { rawCircle(canvas, it, rawAlly, left, mapW, mapH) }
                 a.unclassified.forEach { rawCircle(canvas, it, rawUnknown, left, mapW, mapH) }
+                a.self.forEach { rawCircle(canvas, it, rawSelf, left, mapW, mapH) }
             }
             s.tracking?.tracks?.filter { it.visibility == Visibility.VISIBLE }?.forEach {
                 drawTrack(canvas, it, left, mapW, mapH)
@@ -128,12 +131,13 @@ class RadarView(context: Context) : View(context) {
             lines.add("Crop is not a usable minimap")
             lines.add("Check calibration")
         } else if (a != null) {
-            lines.add("Seen: E " + a.enemies.size + "  A " + a.allies.size + "  H? " + a.unclassified.size)
+            lines.add("Seen: E " + a.enemies.size + "  A " + a.allies.size + "  YOU " + a.self.size + "  H? " + a.unclassified.size)
             val tr = snapshot?.tracking
             if (tr != null) {
                 lines.add(
                     "Tracks vis: E " + tr.visible(IndicatorType.ENEMY).size +
                         "  A " + tr.visible(IndicatorType.ALLY).size +
+                        "  YOU " + tr.visible(IndicatorType.SELF).size +
                         "  H? " + tr.visible(IndicatorType.UNKNOWN).size
                 )
             }
@@ -157,11 +161,13 @@ class RadarView(context: Context) : View(context) {
         val paint = when (t.type) {
             IndicatorType.ENEMY -> trackEnemy
             IndicatorType.ALLY -> trackAlly
+            IndicatorType.SELF -> trackSelf
             IndicatorType.UNKNOWN -> trackUnknown
         }
         val tag = when (t.type) {
             IndicatorType.ENEMY -> "E"
             IndicatorType.ALLY -> "A"
+            IndicatorType.SELF -> "YOU"
             IndicatorType.UNKNOWN -> "H?"
         }
         c.drawCircle(cx, cy, r, paint)

@@ -13,6 +13,7 @@ object VisionSelfTest {
     private const val OUTLINE = 0xFF0C1014.toInt() // dark portrait outline
     const val RED_RIM = 0xFFE23A3A.toInt()         // hue ~0
     const val BLUE_RIM = 0xFF3A96E2.toInt()        // hue ~205
+    const val PINK_RIM = 0xFFE03C82.toInt()        // hue ~335, the real enemy rim colour
     const val GREEN = 0xFF20C040.toInt()
     const val ORANGE = 0xFFFFA000.toInt()
 
@@ -93,14 +94,16 @@ object VisionSelfTest {
                 "case2 decoys detected: " + a.enemies.size + "/" + a.allies.size + "/" + a.unclassified.size)
         }
 
-        // 3. Orange or green rim is never an enemy or an ally.
+        // 3. Orange rim: no team claimed. Green rim: the player's own icon. Pink rim: enemy.
         run {
             val p = blank()
             hero(p, 100, 100, 21, ORANGE)
             hero(p, 220, 220, 21, GREEN)
+            hero(p, 250, 90, 21, PINK_RIM)
             val a = analyze(p)
-            check(a.enemies.isEmpty() && a.allies.isEmpty(), "case3 wrong team claimed")
-            check(a.unclassified.size == 2, "case3 expected 2 unclassified got " + a.unclassified.size)
+            check(a.unclassified.size == 1, "case3 orange expected 1 unclassified got " + a.unclassified.size)
+            check(a.self.size == 1, "case3 green expected 1 self got " + a.self.size)
+            check(a.enemies.size == 1 && a.allies.isEmpty(), "case3 pink expected 1 enemy got " + a.enemies.size + ", allies " + a.allies.size)
         }
 
         // 4. Objective regions count only heroes actually inside.
@@ -141,20 +144,49 @@ object VisionSelfTest {
         return fails
     }
 
+    private fun near(list: List<Detection>, x: Float, y: Float, tol: Float = 0.06f) =
+        list.any { Math.hypot((it.x - x).toDouble(), (it.y - y).toDouble()) <= tol }
+
     /**
-     * Regression on a REAL minimap crop (MLBB, 01:04, practice match): only the player's own
-     * hero is on the map. Towers, bases, jungle markers, the Lord/Turtle markers and the
-     * teal pits must not be reported; no enemy or ally may be claimed.
+     * REAL crop 1 (MLBB, 01:04): a single enemy-bot hero icon at the map centre. Towers, bases,
+     * jungle markers, the Lord/Turtle markers and the teal pits must not be reported.
      */
-    fun runReal(pixels: IntArray, w: Int, h: Int): List<String> {
+    fun runReal01(pixels: IntArray, w: Int, h: Int): List<String> {
         val fails = ArrayList<String>()
-        for (s in floatArrayOf(0f, 0.5f)) {
+        for (s in floatArrayOf(0f, 0.5f, 1f)) {
             val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
-            if (a.enemies.isNotEmpty() || a.allies.isNotEmpty()) fails.add("real s=" + s + " claimed a team: " + a.enemies.size + "/" + a.allies.size)
-            if (a.unclassified.size != 1) fails.add("real s=" + s + " expected exactly 1 hero icon got " + a.unclassified.size)
-            val u = a.unclassified.firstOrNull()
-            if (u != null && (Math.abs(u.x - 0.476f) > 0.06f || Math.abs(u.y - 0.494f) > 0.06f)) {
-                fails.add("real s=" + s + " hero at " + u.x + "," + u.y + ", expected near 0.476,0.494")
+            val all = a.enemies + a.allies + a.self + a.unclassified
+            if (all.size != 1) fails.add("real01 s=" + s + " expected exactly 1 hero icon got " + all.size)
+            if (!near(all, 0.49f, 0.48f)) fails.add("real01 s=" + s + " hero not at the map centre")
+            if (a.allies.isNotEmpty() || a.self.isNotEmpty()) fails.add("real01 s=" + s + " wrongly claimed ally/self")
+        }
+        return fails
+    }
+
+    /**
+     * REAL crop 2 (MLBB, 01:09), heroes labelled from the screenshot: pink-red rims = enemies at
+     * (0.20,0.42) (0.22,0.62) (0.43,0.56); blue rims = allies at (0.34,0.47) (0.11,0.55);
+     * green rim cut by the map edge = the player at (0.04,0.68). No other detection may appear.
+     */
+    fun runReal02(pixels: IntArray, w: Int, h: Int): List<String> {
+        val fails = ArrayList<String>()
+        val truth = listOf(0.196f to 0.421f, 0.219f to 0.620f, 0.428f to 0.556f, 0.343f to 0.471f, 0.110f to 0.544f, 0.046f to 0.679f)
+        for (s in floatArrayOf(0f, 0.5f, 1f)) {
+            val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
+            val all = a.enemies + a.allies + a.self + a.unclassified
+            for (d in all) {
+                if (truth.none { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.06 }) {
+                    fails.add("real02 s=" + s + " false detection at " + d.x + "," + d.y + " type " + d.type)
+                }
+            }
+            if (s == 0.5f) {
+                if (a.enemies.size != 3) fails.add("real02 expected 3 enemies got " + a.enemies.size)
+                if (a.allies.size != 2) fails.add("real02 expected 2 allies got " + a.allies.size)
+                if (a.self.size != 1) fails.add("real02 expected 1 self got " + a.self.size)
+                if (a.unclassified.isNotEmpty()) fails.add("real02 unexpected unclassified " + a.unclassified.size)
+                for ((x, y) in truth.take(3)) if (!near(a.enemies, x, y)) fails.add("real02 enemy missing near " + x + "," + y)
+                for ((x, y) in truth.subList(3, 5)) if (!near(a.allies, x, y)) fails.add("real02 ally missing near " + x + "," + y)
+                if (!near(a.self, 0.046f, 0.679f)) fails.add("real02 self missing")
             }
         }
         return fails

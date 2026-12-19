@@ -1,7 +1,11 @@
 package com.mlbb.mapawareness.vision
 
-/** UNKNOWN = a hero icon whose team could not be determined from its rim colour. */
-enum class IndicatorType { ENEMY, ALLY, UNKNOWN }
+/**
+ * ENEMY: pink-red rim. ALLY: blue rim. SELF: green rim (the player's own icon, measured on real
+ * screenshots: the green-ringed icon sat at the player's fountain). UNKNOWN: a hero icon whose
+ * rim colour matches none of these, so no team is claimed.
+ */
+enum class IndicatorType { ENEMY, ALLY, SELF, UNKNOWN }
 
 /**
  * One recognized indicator on the minimap.
@@ -39,5 +43,7 @@ data class FrameAnalysis(
     val objectives: List<ObjectiveReading>,
     val processingMs: Float,
     /** Hero icons found but not classified as enemy or ally. */
-    val unclassified: List<Detection> = emptyList()
+    val unclassified: List<Detection> = emptyList(),
+    /** The icon with the player's own rim colour. Empty if it is not visible. */
+    val self: List<Detection> = emptyList()
 )

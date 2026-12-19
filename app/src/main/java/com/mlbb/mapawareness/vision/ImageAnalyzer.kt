@@ -39,28 +39,62 @@ class Blob(
 
 object ImageAnalyzer {
 
+    /** Box-filter downscale by an integer factor (cheaper analysis; positions stay normalized). */
+    fun downscale(src: PixelFrame, factor: Int, reuse: IntArray): PixelFrame {
+        val w = src.width / factor
+        val h = src.height / factor
+        val buf = if (reuse.size >= w * h) reuse else IntArray(w * h)
+        val area = factor * factor
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var r = 0
+                var g = 0
+                var b = 0
+                for (dy in 0 until factor) {
+                    val row = (y * factor + dy) * src.width + x * factor
+                    for (dx in 0 until factor) {
+                        val c = src.pixels[row + dx]
+                        r += (c shr 16) and 0xFF
+                        g += (c shr 8) and 0xFF
+                        b += c and 0xFF
+                    }
+                }
+                buf[y * w + x] = (0xFF shl 24) or ((r / area) shl 16) or ((g / area) shl 8) or (b / area)
+            }
+        }
+        return PixelFrame(w, h, buf)
+    }
+
+    /** HSV of one ARGB pixel into out[0]=hue(0..360), out[1]=sat, out[2]=value. */
+    fun pixelHsv(c: Int, out: FloatArray) {
+        val r = ((c shr 16) and 0xFF) / 255f
+        val g = ((c shr 8) and 0xFF) / 255f
+        val b = (c and 0xFF) / 255f
+        val mx = max(r, max(g, b))
+        val mn = min(r, min(g, b))
+        val d = mx - mn
+        var h = 0f
+        if (d > 0f) {
+            h = when (mx) {
+                r -> 60f * (((g - b) / d) % 6f)
+                g -> 60f * (((b - r) / d) + 2f)
+                else -> 60f * (((r - g) / d) + 4f)
+            }
+            if (h < 0f) h += 360f
+        }
+        out[0] = h
+        out[1] = if (mx == 0f) 0f else d / mx
+        out[2] = mx
+    }
+
     fun toHsv(frame: PixelFrame, out: HsvImage) {
+        val tmp = FloatArray(3)
         val n = frame.width * frame.height
         for (i in 0 until n) {
-            val c = frame.pixels[i]
-            val r = ((c shr 16) and 0xFF) / 255f
-            val g = ((c shr 8) and 0xFF) / 255f
-            val b = (c and 0xFF) / 255f
-            val mx = max(r, max(g, b))
-            val mn = min(r, min(g, b))
-            val d = mx - mn
-            var h = 0f
-            if (d > 0f) {
-                h = when (mx) {
-                    r -> 60f * (((g - b) / d) % 6f)
-                    g -> 60f * (((b - r) / d) + 2f)
-                    else -> 60f * (((r - g) / d) + 4f)
-                }
-                if (h < 0f) h += 360f
-            }
-            out.h[i] = h
-            out.s[i] = if (mx == 0f) 0f else d / mx
-            out.v[i] = mx
+            pixelHsv(frame.pixels[i], tmp)
+            out.h[i] = tmp[0]
+            out.s[i] = tmp[1]
+            out.v[i] = tmp[2]
         }
     }
 

@@ -33,6 +33,7 @@ class TrackingManager(private val config: TrackingConfig = TrackingConfig()) {
         lastTs = now
         step(IndicatorType.ENEMY, analysis.enemies, now)
         step(IndicatorType.ALLY, analysis.allies, now)
+        step(IndicatorType.SELF, analysis.self, now)
         step(IndicatorType.UNKNOWN, analysis.unclassified, now)
         return snapshot(now)
     }
@@ -66,7 +67,8 @@ class TrackingManager(private val config: TrackingConfig = TrackingConfig()) {
 
     private fun spawn(type: IndicatorType, d: Detection, now: Long) {
         val sameType = tracks.filter { it.type == type }
-        if (sameType.size >= config.maxTracksPerType) {
+        val cap = if (type == IndicatorType.SELF) 1 else config.maxTracksPerType
+        if (sameType.size >= cap) {
             // A team has a fixed number of heroes. Make room only by retiring the
             // longest-unobserved track; otherwise ignore the extra indicator.
             val victim = sameType

@@ -47,17 +47,17 @@ class HeroIconDetector {
     var lastBestScore = 0f
         private set
 
-    fun detect(frame: PixelFrame, hsv: HsvImage, config: DetectionConfig): List<Detection> {
+    fun detect(frame: PixelFrame, config: DetectionConfig): List<Detection> {
         val out = ArrayList<Detection>()
         for (c in candidates(frame, config)) {
             if (c.voteScore < config.minVoteScore) continue
             if (c.coverage < config.minCoverage) continue
             if (c.interiorStd < config.minInteriorStd) continue
             val recognition = 0.5f * c.coverage +
-                0.3f * min(1f, c.voteScore / 1.5f) +
+                0.3f * min(1f, c.voteScore / 4f) +
                 0.2f * min(1f, c.interiorStd / 60f)
             if (recognition < config.minRecognition) continue
-            val cls = classify(hsv, c, config)
+            val cls = classify(frame, c, config)
             out.add(
                 Detection(
                     type = cls.first,
@@ -116,11 +116,14 @@ class HeroIconDetector {
                 ey[i] = uy
                 for (ri in 0 until nr) {
                     val r = (rMin + ri).toFloat()
-                    for (sign in intArrayOf(-1, 1)) {
-                        val cx = (x + sign * ux * r).roundToInt()
-                        val cy = (y + sign * uy * r).roundToInt()
-                        if (cx in 0 until w && cy in 0 until h) acc[ri * n + cy * w + cx]++
-                    }
+                    val ox = ux * r
+                    val oy = uy * r
+                    var cx = (x + ox).roundToInt()
+                    var cy = (y + oy).roundToInt()
+                    if (cx in 0 until w && cy in 0 until h) acc[ri * n + cy * w + cx]++
+                    cx = (x - ox).roundToInt()
+                    cy = (y - oy).roundToInt()
+                    if (cx in 0 until w && cy in 0 until h) acc[ri * n + cy * w + cx]++
                 }
             }
         }
@@ -128,6 +131,8 @@ class HeroIconDetector {
         if (edgeCount == 0) return emptyList()
 
         // peaks: radius and 3x3 spatial smoothing tolerate small gradient noise
+        // Only peaks that could still reach the final vote threshold are worth keeping.
+        val minPeak = 0.7f * config.minVoteScore
         class Peak(val x: Int, val y: Int, val r: Int, val score: Float)
         val peaks = ArrayList<Peak>()
         for (ri in 0 until nr) {
@@ -144,7 +149,7 @@ class HeroIconDetector {
                         for (dy in -1..1) for (dx in -1..1) sum += acc[rr * n + (y + dy) * w + (x + dx)]
                     }
                     val sc = sum / circ
-                    if (sc >= 0.3f) peaks.add(Peak(x, y, r, sc))
+                    if (sc >= minPeak) peaks.add(Peak(x, y, r, sc))
                 }
             }
         }
@@ -211,22 +216,22 @@ class HeroIconDetector {
     }
 
     /**
-     * Team from rim colour. The rim may sit just inside or just outside the dark outline
-     * (on a real icon, coloured arcs appear on both sides), so a wide band is scanned.
-     * To keep reddish skin tones from counting, the colour must wrap around the icon:
-     * it has to appear in several of 12 angular sectors. Returns the type and a colour
-     * confidence (0 when UNKNOWN: no team is claimed).
+     * Team from rim colour, measured on real icons: enemy = pink-red, ally = blue,
+     * self = green. The rim may sit just inside or outside the dark outline, so a band is
+     * scanned, and the colour must wrap around the icon: it has to cover at least a set share
+     * of the sectors that are actually inside the frame (icons at the minimap edge are cut).
+     * Reddish skin tones therefore do not count. Returns the type and a colour confidence
+     * (0 when UNKNOWN: no team is claimed).
      */
-    private fun classify(hsv: HsvImage, c: CircleCandidate, config: DetectionConfig): Pair<IndicatorType, Float> {
-        val w = hsv.width
-        val h = hsv.height
+    private fun classify(frame: PixelFrame, c: CircleCandidate, config: DetectionConfig): Pair<IndicatorType, Float> {
+        val w = frame.width
+        val h = frame.height
+        val hv = FloatArray(3)
         val inner = 0.7f * c.r
         val outer = 1.3f * c.r
         var band = 0
-        var red = 0
-        var blue = 0
-        val redSectors = IntArray(12)
-        val blueSectors = IntArray(12)
+        val counts = IntArray(3) // 0 enemy, 1 ally, 2 self
+        val sectors = Array(3) { IntArray(12) }
         val x0 = max(0, (c.cx - outer).toInt())
         val x1 = min(w - 1, (c.cx + outer).toInt())
         val y0 = max(0, (c.cy - outer).toInt())
@@ -237,27 +242,48 @@ class HeroIconDetector {
                 if (d < inner || d > outer) continue
                 band++
                 val i = y * w + x
-                if (hsv.s[i] < config.minSaturation || hsv.v[i] < config.minValue) continue
-                val hue = hsv.h[i]
-                val isRed = hue >= 348f || hue <= 12f
-                val isBlue = hue in 196f..216f
-                if (!isRed && !isBlue) continue
+                ImageAnalyzer.pixelHsv(frame.pixels[i], hv)
+                if (hv[1] < config.minSaturation || hv[2] < config.minValue) continue
+                val hue = hv[0]
+                val k = when {
+                    hue >= 325f || hue <= 12f -> 0
+                    hue in 192f..218f -> 1
+                    hue in 95f..170f -> 2
+                    else -> -1
+                }
+                if (k < 0) continue
                 val a = (kotlin.math.atan2((y - c.cy).toDouble(), (x - c.cx).toDouble()) + PI) / (2.0 * PI)
-                val sector = (a * 12).toInt().coerceIn(0, 11)
-                if (isRed) { red++; redSectors[sector]++ } else { blue++; blueSectors[sector]++ }
+                counts[k]++
+                sectors[k][(a * 12).toInt().coerceIn(0, 11)]++
             }
         }
         if (band == 0) return Pair(IndicatorType.UNKNOWN, 0f)
-        val rf = red.toFloat() / band
-        val bf = blue.toFloat() / band
-        val rs = redSectors.count { it >= 3 }
-        val bs = blueSectors.count { it >= 3 }
-        return when {
-            rf >= config.classifyMinFraction && rs >= config.classifyMinSectors && rf >= 2f * bf ->
-                Pair(IndicatorType.ENEMY, min(1f, rs / 12f + 0.2f))
-            bf >= config.classifyMinFraction && bs >= config.classifyMinSectors && bf >= 2f * rf ->
-                Pair(IndicatorType.ALLY, min(1f, bs / 12f + 0.2f))
-            else -> Pair(IndicatorType.UNKNOWN, 0f)
+
+        var inFrame = 0
+        for (k in 0 until 12) {
+            val ang = (k + 0.5) / 12.0 * 2.0 * PI - PI
+            val px = c.cx + c.r * cos(ang)
+            val py = c.cy + c.r * sin(ang)
+            if (px >= 0 && px <= w - 1 && py >= 0 && py <= h - 1) inFrame++
         }
+        val need = max(3, Math.ceil((config.classifySectorFraction * inFrame).toDouble()).toInt())
+        val types = arrayOf(IndicatorType.ENEMY, IndicatorType.ALLY, IndicatorType.SELF)
+        var best = -1
+        var bestScore = 0f
+        for (k in 0..2) {
+            val secs = sectors[k].count { it >= 2 }
+            val frac = counts[k].toFloat() / band
+            if (secs < need || frac < config.classifyMinFraction) continue
+            val others = max(counts[(k + 1) % 3], counts[(k + 2) % 3])
+            if (counts[k] < 1.5f * others) continue
+            val score = secs + frac
+            if (score > bestScore) {
+                bestScore = score
+                best = k
+            }
+        }
+        if (best < 0) return Pair(IndicatorType.UNKNOWN, 0f)
+        val covered = sectors[best].count { it >= 2 }.toFloat() / max(1, inFrame)
+        return Pair(types[best], min(1f, covered))
     }
 }
