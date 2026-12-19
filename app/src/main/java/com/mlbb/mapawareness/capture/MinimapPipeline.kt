@@ -2,6 +2,7 @@ package com.mlbb.mapawareness.capture
 
 import android.media.Image
 import com.mlbb.mapawareness.data.CalibrationStore
+import com.mlbb.mapawareness.tracking.TrackingConfig
 import com.mlbb.mapawareness.tracking.TrackingManager
 import com.mlbb.mapawareness.vision.MinimapProcessor
 import com.mlbb.mapawareness.vision.NormRect
@@ -34,6 +35,12 @@ class MinimapPipeline(private val store: CalibrationStore) {
         if (nowMs - lastReloadMs > 1000) {
             calibration = store.load()
             lastReloadMs = nowMs
+            tracker.updateConfig(
+                TrackingConfig(
+                    expireMs = calibration.missingExpirySec * 1000L,
+                    trailMs = calibration.trailSec * 1000L
+                )
+            )
             if (calibration.minimap != lastMinimapRect) {
                 // Coordinates change meaning when the minimap box moves: old tracks are invalid.
                 tracker.reset()

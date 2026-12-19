@@ -15,11 +15,19 @@ import com.mlbb.mapawareness.vision.IndicatorType
  *  - A frame with no usable minimap (analysis == null) carries no information, so it
  *    changes nothing: tracks are not marked missing just because the screen was unreadable.
  */
-class TrackingManager(private val config: TrackingConfig = TrackingConfig()) {
-    private val movement = MovementTracker(config)
+class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
+    private var config = initialConfig
+    private var movement = MovementTracker(config)
     private val tracks = ArrayList<MutableTrack>()
     private var nextId = 1
     private var lastTs = 0L
+
+    /** Applies new retention settings (e.g. from the calibration screen) without losing tracks. */
+    fun updateConfig(c: TrackingConfig) {
+        if (c == config) return
+        config = c
+        movement = MovementTracker(c)
+    }
 
     fun reset() {
         tracks.clear()
@@ -113,7 +121,8 @@ class TrackingManager(private val config: TrackingConfig = TrackingConfig()) {
                     positionConfidence = posConf,
                     classificationConfidence = t.classificationConfidence,
                     possiblyOccluded = t.possiblyOccluded,
-                    reacquired = t.reacquired
+                    reacquired = t.reacquired,
+                    trail = t.history.window(t.lastSeenMs, config.trailMs)
                 )
             )
         }

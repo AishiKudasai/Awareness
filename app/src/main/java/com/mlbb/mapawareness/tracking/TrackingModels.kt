@@ -63,7 +63,9 @@ data class TrackSnapshot(
     val classificationConfidence: Float,
     val possiblyOccluded: Boolean,
     /** True if this track has been re-matched after being UNOBSERVED (identity is uncertain). */
-    val reacquired: Boolean
+    val reacquired: Boolean,
+    /** Actual observed positions within the trail window, oldest first. Never estimates. */
+    val trail: List<Observation> = emptyList()
 )
 
 data class TrackingSnapshot(
@@ -82,6 +84,7 @@ data class TrackingConfig(
     val occlusionGraceMs: Long = 1500,
     val reacquireWindowMs: Long = 15_000,
     val expireMs: Long = 90_000,
+    val trailMs: Long = 20_000,
     val gateBase: Float = 0.04f,
     val maxSpeed: Float = 0.12f,
     val reacquireMaxDist: Float = 0.30f,

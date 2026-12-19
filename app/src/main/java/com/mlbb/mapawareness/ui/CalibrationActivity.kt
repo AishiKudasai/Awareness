@@ -43,6 +43,10 @@ class CalibrationActivity : AppCompatActivity() {
     private lateinit var labelH: TextView
     private lateinit var labelSens: TextView
     private lateinit var labelInterval: TextView
+    private lateinit var seekExpiry: SeekBar
+    private lateinit var seekTrail: SeekBar
+    private lateinit var labelExpiry: TextView
+    private lateinit var labelTrail: TextView
     private var bitmap: Bitmap? = null
     private var target = 0 // 0 = minimap, 1 = turtle, 2 = lord
     private var updating = false
@@ -121,6 +125,10 @@ class CalibrationActivity : AppCompatActivity() {
         labelSens = label(""); seekSens = seek(100); root.addView(labelSens); root.addView(seekSens)
         labelInterval = label(""); seekInterval = seek(900); root.addView(labelInterval); root.addView(seekInterval)
 
+        root.addView(label("HISTORY", 16f))
+        labelExpiry = label(""); seekExpiry = seek(170); root.addView(labelExpiry); root.addView(seekExpiry)
+        labelTrail = label(""); seekTrail = seek(55); root.addView(labelTrail); root.addView(seekTrail)
+
         val reset = Button(this).apply {
             text = "Reset all calibration"
             setOnClickListener {
@@ -169,6 +177,8 @@ class CalibrationActivity : AppCompatActivity() {
         seekH.progress = (r.height * 1000).toInt()
         seekSens.progress = (cal.sensitivity * 100).toInt()
         seekInterval.progress = cal.intervalMs - 100
+        seekExpiry.progress = cal.missingExpirySec - 10
+        seekTrail.progress = cal.trailSec - 5
         updating = false
         refreshLabels()
         preview.setData(bitmap, cal)
@@ -186,7 +196,9 @@ class CalibrationActivity : AppCompatActivity() {
             else -> cal.copy(lord = rect)
         }.copy(
             sensitivity = seekSens.progress / 100f,
-            intervalMs = 100 + seekInterval.progress
+            intervalMs = 100 + seekInterval.progress,
+            missingExpirySec = 10 + seekExpiry.progress,
+            trailSec = 5 + seekTrail.progress
         )
         store.save(cal)
         refreshLabels()
@@ -203,5 +215,7 @@ class CalibrationActivity : AppCompatActivity() {
         labelH.text = "Height: " + pct(seekH.progress) + " " + scope
         labelSens.text = "Detection sensitivity: " + seekSens.progress + "%  (higher = more detections, more false positives)"
         labelInterval.text = "Analyse every: " + (100 + seekInterval.progress) + " ms"
+        labelExpiry.text = "Forget unobserved indicators after: " + (10 + seekExpiry.progress) + " s"
+        labelTrail.text = "Movement trail length: " + (5 + seekTrail.progress) + " s"
     }
 }

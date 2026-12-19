@@ -191,4 +191,30 @@ object VisionSelfTest {
         }
         return fails
     }
+
+    /**
+     * REAL crop 3 (MLBB, 02:10): three enemy heroes with pink rims are fully visible at
+     * (0.41,0.56) (0.30,0.45) (0.37,0.33). A fourth icon, probably the player's, is mostly
+     * covered by two of them: that is a KNOWN MISS and is deliberately not required here.
+     * Nothing else (towers, pits, jungle markers) may be reported at any sensitivity.
+     */
+    fun runReal03(pixels: IntArray, w: Int, h: Int): List<String> {
+        val fails = ArrayList<String>()
+        val truth = listOf(0.415f to 0.562f, 0.303f to 0.450f, 0.374f to 0.332f)
+        for (s in floatArrayOf(0f, 0.5f, 1f)) {
+            val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
+            val all = a.enemies + a.allies + a.self + a.unclassified
+            for (d in all) {
+                if (truth.none { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.06 }) {
+                    fails.add("real03 s=" + s + " false detection at " + d.x + "," + d.y + " type " + d.type)
+                }
+            }
+            if (a.allies.isNotEmpty()) fails.add("real03 s=" + s + " wrongly claimed an ally")
+            if (s >= 0.5f) {
+                if (a.enemies.size != 3) fails.add("real03 s=" + s + " expected 3 enemies got " + a.enemies.size)
+                for ((x, y) in truth) if (!near(a.enemies, x, y)) fails.add("real03 s=" + s + " enemy missing near " + x + "," + y)
+            }
+        }
+        return fails
+    }
 }

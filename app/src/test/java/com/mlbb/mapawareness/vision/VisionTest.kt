@@ -31,4 +31,11 @@ class VisionTest {
         val failures = VisionSelfTest.runReal02(px, w, h)
         assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
+
+    @Test
+    fun realMinimapThreeOccludedPlayerIsKnownMiss() {
+        val (px, w, h) = load("real_minimap_03.png")
+        val failures = VisionSelfTest.runReal03(px, w, h)
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
+    }
 }

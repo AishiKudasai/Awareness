@@ -185,6 +185,46 @@ object TrackingSelfTest {
             check(s.of(IndicatorType.ENEMY).size == 1 && a != null, "t13 separate teams")
             check(a != null && a.movement?.compass == Compass8.N, "t13 ally compass " + a?.movement?.compass)
         }
+        // 14. Trail holds only real observations inside the trail window.
+        run {
+            val m = TrackingManager(TrackingConfig(trailMs = 1000))
+            var s = m.update(null)
+            val xs = ArrayList<Float>()
+            for (k in 0..11) {
+                val x = 0.20f + 0.02f * k
+                xs.add(x)
+                s = m.update(frame(1000L + 200L * k, listOf(enemy(x, 0.5f))))
+            }
+            val tr = s.tracks.firstOrNull()?.trail ?: emptyList()
+            check(tr.size in 5..6, "t14 trail size " + tr.size)
+            check(tr.all { o -> xs.any { near(it, o.x) } && o.timestampMs >= 1000L + 200L * 11 - 1000L }, "t14 trail has non-observed points")
+            check(tr.zipWithNext().all { (a, b) -> a.timestampMs < b.timestampMs }, "t14 trail order")
+        }
+
+        // 15. A lost track keeps its trail and last position; shorter expiry removes it sooner.
+        run {
+            val m = TrackingManager(TrackingConfig(expireMs = 2000))
+            for (k in 0..4) m.update(frame(1000L + 200L * k, listOf(enemy(0.30f + 0.02f * k, 0.5f))))
+            var s = m.update(frame(2000))
+            for (t in longArrayOf(2200, 2400, 2600, 2800)) s = m.update(frame(t))
+            val tr = s.tracks.firstOrNull()
+            check(tr != null && tr.visibility == Visibility.UNOBSERVED && tr.trail.size == 5, "t15 lost track trail " + tr?.trail?.size)
+            check(tr != null && near(tr.lastObserved.x, 0.38f), "t15 last position moved")
+            s = m.update(frame(3700))
+            check(s.tracks.size == 1, "t15 should still exist 1.9 s after last sighting")
+            s = m.update(frame(4000))
+            check(s.tracks.isEmpty(), "t15 should have expired after 2 s")
+        }
+
+        // 16. Changing expiry on the fly applies without losing tracks.
+        run {
+            val m = TrackingManager(TrackingConfig(expireMs = 90_000))
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.5f, 0.5f))))
+            m.update(frame(5000))
+            m.updateConfig(TrackingConfig(expireMs = 3000))
+            val s = m.update(frame(9000))
+            check(s.tracks.isEmpty(), "t16 new expiry not applied")
+        }
         return fails
     }
 }

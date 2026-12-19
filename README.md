@@ -79,3 +79,17 @@ is now geometric (`vision/HeroIconDetector.kt`):
   (`app/src/test/resources/real_minimap_0*.png`).
 - Limits: two screenshots only; hero icons at the very edge of the map may be missed or
   classified less confidently; team classification needs the rim colour to wrap around the icon.
+
+## Phase 4 (movement history on the radar)
+- Trails: a thin line through the ACTUAL observed positions of each indicator, fading into the past.
+  Yellow arrows remain movement ESTIMATES.
+- Not visible now: a dashed ring at the LAST OBSERVED position with the time since it was seen
+  (e.g. "E12 5s"). It marks where the indicator was, not where it is: nothing is extrapolated.
+  The footer lists up to 3 unseen enemies ("Unseen: E12 5s").
+- Settings (Calibrate minimap > HISTORY): forget unobserved indicators after 10-180 s (default 90),
+  trail length 5-60 s (default 20). Changes apply to a running capture within about a second.
+- Known miss (kept as a documented test): a hero icon mostly covered by other icons is not detected,
+  e.g. the player's icon under three enemies (real screenshot 3). Its track, if it was seen before,
+  stays on the map as a dashed last-seen marker. Missing-enemy ALERTS come in Phase 5.
+- Verified: 3 more tracking checks (trail contents, lost-track trail, live expiry change) and a
+  third real minimap (3 enemies found, nothing else). Radar drawing is not compiled/run here.
