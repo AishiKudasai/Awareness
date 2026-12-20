@@ -60,7 +60,9 @@ class RadarView(context: Context) : View(context) {
     private val rawUnknown = stroke("#FFFFFF", 1f, 110)
     private val rawSelf = stroke("#3DDC84", 1f, 110)
     private val trackSelf = stroke("#3DDC84", 2.5f)
-    private val trailPaint = stroke("#FFFFFF", 1.5f)
+    private val trailPaint = stroke("#FFFFFF", 2.5f)
+    private val trailOutline = stroke("#000000", 4.5f, 150)
+    private val trailDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private fun dashed(color: String) = stroke(color, 2f, 150).apply {
         pathEffect = DashPathEffect(floatArrayOf(6f, 5f), 0f)
     }
@@ -68,9 +70,9 @@ class RadarView(context: Context) : View(context) {
     private val lostAlly = dashed("#3D8BFF")
     private val lostSelf = dashed("#3DDC84")
     private val lostUnknown = dashed("#FFFFFF")
-    private val colEnemy = Color.parseColor("#FF4D4D")
-    private val colAlly = Color.parseColor("#3D8BFF")
-    private val colSelf = Color.parseColor("#3DDC84")
+    private val colEnemy = Color.parseColor("#FF8585")
+    private val colAlly = Color.parseColor("#85B8FF")
+    private val colSelf = Color.parseColor("#7DFFB0")
     private val colUnknown = Color.WHITE
     private val trackUnknown = stroke("#FFFFFF", 2.5f)
     private val estimate = stroke("#FFD54F", 2f)
@@ -131,11 +133,12 @@ class RadarView(context: Context) : View(context) {
                 a.self.forEach { rawCircle(canvas, it, rawSelf, left, mapW, mapH) }
             }
             val tracks = s.tracking?.tracks ?: emptyList()
-            tracks.forEach { drawTrail(canvas, it, left, mapW, mapH) }
             tracks.forEach {
                 if (it.visibility == Visibility.VISIBLE) drawTrack(canvas, it, left, mapW, mapH)
                 else drawLastKnown(canvas, it, left, mapW, mapH)
             }
+            // Trails go on top of the rings, with a dark outline, so short movements stay visible.
+            tracks.forEach { drawTrail(canvas, it, left, mapW, mapH) }
         } else {
             canvas.drawText("No minimap frame yet", 8f * density, 20f * density, text)
         }
@@ -183,19 +186,31 @@ class RadarView(context: Context) : View(context) {
         IndicatorType.UNKNOWN -> colUnknown
     }
 
-    /** Solid line through ACTUAL observed positions, fading toward the past. */
+    /**
+     * Line through ACTUAL observed positions, fading toward the past, with a dark outline for
+     * contrast and a dot where the trail starts.
+     */
     private fun drawTrail(c: Canvas, t: TrackSnapshot, left: Float, mapW: Float, mapH: Float) {
         val pts = t.trail
         if (pts.size < 2) return
-        val dim = if (t.visibility == Visibility.VISIBLE) 1f else 0.5f
+        val dim = if (t.visibility == Visibility.VISIBLE) 1f else 0.55f
+        for (i in 1 until pts.size) {
+            val a = pts[i - 1]
+            val b = pts[i]
+            c.drawLine(left + a.x * mapW, a.y * mapH, left + b.x * mapW, b.y * mapH, trailOutline)
+        }
         for (i in 1 until pts.size) {
             val a = pts[i - 1]
             val b = pts[i]
             val frac = i.toFloat() / (pts.size - 1)
             trailPaint.color = teamColor(t.type)
-            trailPaint.alpha = ((40 + 160 * frac) * dim).toInt()
+            trailPaint.alpha = ((120 + 135 * frac) * dim).toInt()
             c.drawLine(left + a.x * mapW, a.y * mapH, left + b.x * mapW, b.y * mapH, trailPaint)
         }
+        val first = pts[0]
+        trailDot.color = teamColor(t.type)
+        trailDot.alpha = (200 * dim).toInt()
+        c.drawCircle(left + first.x * mapW, first.y * mapH, 3f * density, trailDot)
     }
 
     /**

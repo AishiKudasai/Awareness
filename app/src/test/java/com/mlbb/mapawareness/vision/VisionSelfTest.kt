@@ -217,4 +217,28 @@ object VisionSelfTest {
         }
         return fails
     }
+
+    /**
+     * REAL crop 4 (MLBB, 02:02): the player (green rim) and two enemies (pink rim) side by side,
+     * the player's and the blonde enemy's icons overlapping. The blonde enemy's outline is partly
+     * covered, so this exercises the second (rim-colour) acceptance route. Nothing else may appear.
+     */
+    fun runReal04(pixels: IntArray, w: Int, h: Int): List<String> {
+        val fails = ArrayList<String>()
+        val truth = listOf(0.197f to 0.456f, 0.479f to 0.456f, 0.315f to 0.444f)
+        for (s in floatArrayOf(0f, 0.5f, 1f)) {
+            val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
+            val all = a.enemies + a.allies + a.self + a.unclassified
+            for (d in all) {
+                if (truth.none { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.06 }) {
+                    fails.add("real04 s=" + s + " false detection at " + d.x + "," + d.y + " type " + d.type)
+                }
+            }
+            if (a.allies.isNotEmpty()) fails.add("real04 s=" + s + " wrongly claimed an ally")
+            if (!near(a.self, 0.197f, 0.456f)) fails.add("real04 s=" + s + " player missing")
+            if (!near(a.enemies, 0.479f, 0.456f)) fails.add("real04 s=" + s + " dark-haired enemy missing")
+            if (!near(a.enemies, 0.315f, 0.444f)) fails.add("real04 s=" + s + " overlapped blonde enemy missing")
+        }
+        return fails
+    }
 }

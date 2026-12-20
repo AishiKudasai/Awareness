@@ -38,4 +38,11 @@ class VisionTest {
         val failures = VisionSelfTest.runReal03(px, w, h)
         assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
+
+    @Test
+    fun realMinimapFourOverlappingHeroes() {
+        val (px, w, h) = load("real_minimap_04.png")
+        val failures = VisionSelfTest.runReal04(px, w, h)
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
+    }
 }

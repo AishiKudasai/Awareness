@@ -6,7 +6,8 @@ import kotlin.math.min
 
 /** Mutable per-indicator state. Internal to the tracking package. */
 internal class MutableTrack(
-    val type: com.mlbb.mapawareness.vision.IndicatorType,
+    /** Can be upgraded from UNKNOWN to a definite class; a definite class is never downgraded. */
+    var type: com.mlbb.mapawareness.vision.IndicatorType,
     val firstSeenMs: Long,
     config: TrackingConfig
 ) {
@@ -68,6 +69,15 @@ internal class MutableTrack(
 
 private class Candidate(val track: Int, val det: Int, val cost: Float)
 
+/**
+ * An icon whose rim colour is briefly unreadable (UNKNOWN) may still be the same indicator as a
+ * classified track, but an ENEMY can never be matched to an ALLY or to the player.
+ */
+private fun compatible(t: MutableTrack, d: Detection) =
+    t.type == d.type ||
+        d.type == com.mlbb.mapawareness.vision.IndicatorType.UNKNOWN ||
+        t.type == com.mlbb.mapawareness.vision.IndicatorType.UNKNOWN
+
 /** Greedy nearest-first assignment with distance gating. */
 internal object TrackAssociator {
 
@@ -83,8 +93,11 @@ internal object TrackAssociator {
             val gate = min(cfg.gateBase + cfg.maxSpeed * (dtMs / 1000f), cfg.reacquireMaxDist)
             val penalty = if (t.visibility == Visibility.UNOBSERVED) 0.02f else 0f
             for (j in dets.indices) {
+                if (!compatible(t, dets[j])) continue
                 val dist = hypot(dets[j].x - last.x, dets[j].y - last.y)
-                if (dist <= gate) candidates.add(Candidate(i, j, dist + penalty))
+                // prefer a same-class match when two are possible
+                val classPenalty = if (t.type != dets[j].type) 0.03f else 0f
+                if (dist <= gate) candidates.add(Candidate(i, j, dist + penalty + classPenalty))
             }
         }
         candidates.sortBy { it.cost }

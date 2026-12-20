@@ -93,3 +93,20 @@ is now geometric (`vision/HeroIconDetector.kt`):
   stays on the map as a dashed last-seen marker. Missing-enemy ALERTS come in Phase 5.
 - Verified: 3 more tracking checks (trail contents, lost-track trail, live expiry change) and a
   third real minimap (3 enemies found, nothing else). Radar drawing is not compiled/run here.
+
+## Phase 4b (overlapping heroes, class flicker, trail visibility)
+Reported from a real match: heroes close together were missed, one hero kept splitting into
+"E12" and "H?13", and the enemy trail was hard to see.
+- Detection: icons partly covered by a neighbour score lower on outline strength (real example 2.58
+  vs the 2.85 cut-off). A second route now accepts mid-range circles (score >= ~2.2) ONLY if the rim has a
+  definite team colour wrapping round the icon. Decoys that score similarly (purple jungle pins) have no
+  such rim; decoys that look like a blue rim (the pits) score <= 1.75. Validated on four real frames.
+- Tracking: association is now joint across classes. A track keeps its class when the rim colour is
+  briefly unreadable and is upgraded from UNKNOWN when a definite class is seen. Enemy/ally/self are
+  never merged. A covering icon of any class counts as possible overlap for a lost indicator.
+- Trails: drawn on top of the rings, thicker, brighter, with a dark outline and a dot at the start.
+- Known limits: two icons almost exactly on top of each other (centres closer than ~1.4 icon
+  radii, e.g. a doubled ring) are counted as ONE; a hero whose outline is mostly covered (real frame 3:
+  the player under three enemies) is still missed, and its rim colour is contaminated by the neighbours'
+  rims, so it cannot be safely recovered without more samples.
+- Verified: 4 real frames, synthetic icons, 20 tracking checks. Radar drawing is not compiled/run here.

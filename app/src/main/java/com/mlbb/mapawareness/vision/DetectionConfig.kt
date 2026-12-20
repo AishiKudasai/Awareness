@@ -20,6 +20,13 @@ data class DetectionConfig(
     /** A portrait has detail inside; flat circles (map pits) do not. Luminance std dev, 0..255. */
     val minInteriorStd: Float = 21f,
     val minRecognition: Float = 0.62f,
+    /**
+     * Second route for icons partly covered by neighbours (lower vote score): accepted only if the
+     * rim has a definite team colour wrapping round it. Measured: covered real heroes ~2.6, decoys
+     * with a definite rim colour (blue-looking pits) <= 1.75, other decoys have no definite rim.
+     */
+    val minRimScore: Float = 2.2f,
+    val minRimConfidence: Float = 0.8f,
     /** Rim colours (hue, degrees), measured on real icons: enemy 330-360, ally 190-210, self 120-160. */
     val minSaturation: Float = 0.5f,
     val minValue: Float = 0.45f,
@@ -40,6 +47,8 @@ data class DetectionConfig(
                 minCoverage = lerp(0.8f, 0.65f, s),
                 minInteriorStd = lerp(26f, 16f, s),
                 minRecognition = lerp(0.7f, 0.55f, s),
+                minRimScore = lerp(2.4f, 2.0f, s),
+                minRimConfidence = lerp(0.9f, 0.75f, s),
                 classifyMinFraction = lerp(0.14f, 0.07f, s),
                 classifySectorFraction = lerp(0.67f, 0.4f, s)
             )

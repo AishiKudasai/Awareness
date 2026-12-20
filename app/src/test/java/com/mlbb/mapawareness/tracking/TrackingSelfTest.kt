@@ -13,8 +13,12 @@ object TrackingSelfTest {
     private fun enemy(x: Float, y: Float) = det(IndicatorType.ENEMY, x, y)
     private fun ally(x: Float, y: Float) = det(IndicatorType.ALLY, x, y)
 
-    private fun frame(t: Long, enemies: List<Detection> = emptyList(), allies: List<Detection> = emptyList()) =
-        FrameAnalysis(t, 344, 336, enemies, allies, emptyList(), 1f)
+    private fun frame(
+        t: Long,
+        enemies: List<Detection> = emptyList(),
+        allies: List<Detection> = emptyList(),
+        unclassified: List<Detection> = emptyList()
+    ) = FrameAnalysis(t, 344, 336, enemies, allies, emptyList(), 1f, unclassified)
 
     private fun near(a: Float, b: Float, tol: Float = 0.005f) = Math.abs(a - b) <= tol
 
@@ -224,6 +228,43 @@ object TrackingSelfTest {
             m.updateConfig(TrackingConfig(expireMs = 3000))
             val s = m.update(frame(9000))
             check(s.tracks.isEmpty(), "t16 new expiry not applied")
+        }
+        // 17. Rim colour briefly unreadable (UNKNOWN): same track, class kept, no extra track.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.5f, 0.5f))))
+            var s = m.update(null)
+            for (k in 3..6) s = m.update(frame(1000L + 200L * k, unclassified = listOf(det(IndicatorType.UNKNOWN, 0.5f, 0.5f))))
+            check(s.tracks.size == 1, "t17 expected 1 track got " + s.tracks.size)
+            val t = s.tracks.firstOrNull()
+            check(t != null && t.type == IndicatorType.ENEMY && t.id == 1 && t.visibility == Visibility.VISIBLE, "t17 class/id lost: " + t?.type)
+            check(t != null && t.observationCount == 7, "t17 observations " + t?.observationCount)
+        }
+
+        // 18. An UNKNOWN track is upgraded when a definite class is seen (same id).
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, unclassified = listOf(det(IndicatorType.UNKNOWN, 0.5f, 0.5f))))
+            val s = m.update(frame(1600, listOf(enemy(0.5f, 0.5f))))
+            check(s.tracks.size == 1 && s.tracks[0].type == IndicatorType.ENEMY && s.tracks[0].id == 1, "t18 upgrade failed")
+        }
+
+        // 19. An enemy and an ally close together are never merged.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..4) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.5f)), listOf(ally(0.54f, 0.5f))))
+            check(s.of(IndicatorType.ENEMY).size == 1 && s.of(IndicatorType.ALLY).size == 1 && s.tracks.size == 2, "t19 enemy/ally merged")
+        }
+
+        // 20. An icon of ANOTHER class covering a lost indicator counts as possible overlap.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.5f))))
+            var s = m.update(null)
+            for (k in 3..6) s = m.update(frame(1000L + 200L * k, allies = listOf(ally(0.52f, 0.5f))))
+            val e = s.of(IndicatorType.ENEMY).firstOrNull()
+            check(e != null && e.visibility == Visibility.RECENTLY_LOST && e.possiblyOccluded, "t20 occlusion by ally not recognised: " + e?.visibility)
         }
         return fails
     }

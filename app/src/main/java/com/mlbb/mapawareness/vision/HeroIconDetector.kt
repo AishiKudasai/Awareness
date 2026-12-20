@@ -50,7 +50,8 @@ class HeroIconDetector {
     fun detect(frame: PixelFrame, config: DetectionConfig): List<Detection> {
         val out = ArrayList<Detection>()
         for (c in candidates(frame, config)) {
-            if (c.voteScore < config.minVoteScore) continue
+            val strong = c.voteScore >= config.minVoteScore
+            if (!strong && c.voteScore < config.minRimScore) continue
             if (c.coverage < config.minCoverage) continue
             if (c.interiorStd < config.minInteriorStd) continue
             val recognition = 0.5f * c.coverage +
@@ -58,6 +59,7 @@ class HeroIconDetector {
                 0.2f * min(1f, c.interiorStd / 60f)
             if (recognition < config.minRecognition) continue
             val cls = classify(frame, c, config)
+            if (!strong && (cls.first == IndicatorType.UNKNOWN || cls.second < config.minRimConfidence)) continue
             out.add(
                 Detection(
                     type = cls.first,
@@ -214,6 +216,10 @@ class HeroIconDetector {
         val mean = sum / count
         return sqrt(max(0.0, sumSq / count - mean * mean)).toFloat()
     }
+
+    /** Diagnostics/tests: classify one candidate with the given config. */
+    fun classifyCandidate(frame: PixelFrame, c: CircleCandidate, config: DetectionConfig): Pair<IndicatorType, Float> =
+        classify(frame, c, config)
 
     /**
      * Team from rim colour, measured on real icons: enemy = pink-red, ally = blue,

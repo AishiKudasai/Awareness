@@ -39,10 +39,7 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
         val now = analysis.timestampMs
         if (now < lastTs) reset() // clock went backwards: old state is meaningless
         lastTs = now
-        step(IndicatorType.ENEMY, analysis.enemies, now)
-        step(IndicatorType.ALLY, analysis.allies, now)
-        step(IndicatorType.SELF, analysis.self, now)
-        step(IndicatorType.UNKNOWN, analysis.unclassified, now)
+        stepAll(analysis.enemies + analysis.allies + analysis.self + analysis.unclassified, now)
         return snapshot(now)
     }
 
@@ -50,27 +47,32 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
     fun history(trackId: Int): List<Observation> =
         tracks.firstOrNull { it.id == trackId }?.history?.all() ?: emptyList()
 
-    private fun step(type: IndicatorType, dets: List<Detection>, now: Long) {
-        val mine = tracks.filter { it.type == type }
-        val match = TrackAssociator.match(mine, dets, now, config)
+    /**
+     * One association over ALL classes. A track keeps its class when the rim colour is briefly
+     * unreadable, and is upgraded from UNKNOWN when a definite class is seen.
+     */
+    private fun stepAll(dets: List<Detection>, now: Long) {
+        val existing = ArrayList(tracks)
+        val match = TrackAssociator.match(existing, dets, now, config)
         val used = BooleanArray(dets.size)
 
-        for (i in mine.indices) {
+        for (i in existing.indices) {
             val d = match[i]
             if (d < 0) continue
             used[d] = true
-            val t = mine[i]
+            val t = existing[i]
             t.observe(dets[d], now, config)
+            if (t.type == IndicatorType.UNKNOWN && dets[d].type != IndicatorType.UNKNOWN) t.type = dets[d].type
             confirmIfNeeded(t)
         }
         for (j in dets.indices) {
-            if (!used[j]) spawn(type, dets[j], now)
+            if (!used[j]) spawn(dets[j].type, dets[j], now)
         }
-        for (i in mine.indices) {
-            if (match[i] < 0) mine[i].markMissed(now, dets, config)
+        for (i in existing.indices) {
+            if (match[i] < 0) existing[i].markMissed(now, dets, config)
         }
-        tracks.removeAll { it.type == type && (it.drop || now - it.lastSeenMs > config.expireMs) }
-        for (t in tracks) if (t.type == type) t.history.prune(now)
+        tracks.removeAll { it.drop || now - it.lastSeenMs > config.expireMs }
+        for (t in tracks) t.history.prune(now)
     }
 
     private fun spawn(type: IndicatorType, d: Detection, now: Long) {
