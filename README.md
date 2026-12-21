@@ -110,3 +110,26 @@ Reported from a real match: heroes close together were missed, one hero kept spl
   the player under three enemies) is still missed, and its rim colour is contaminated by the neighbours'
   rims, so it cannot be safely recovered without more samples.
 - Verified: 4 real frames, synthetic icons, 20 tracking checks. Radar drawing is not compiled/run here.
+
+## Phase 4c (ghost markers, enemy-only role trails, covered enemies)
+Reported from a real screenshot at game time 00:26 showing markers "seen 45 s ago": leftovers from before
+the match (loading screen / previous game) that were never cleared.
+- Minimap validation: a crop must have detail AND a blue base zone in one corner with a red one in the
+  opposite corner (5 of 5 real minimaps pass; 0 of 37 random screen patches). Loading screens/menus are
+  not analysed, so they create no tracks.
+- After more than 5 s without a readable minimap all tracks are cleared when it returns.
+- Unobserved allies / player / unclassified icons are forgotten after 3 s and never drawn as ghosts.
+  Only ENEMIES keep a last-seen marker (default 90 s, configurable).
+- Trails: ENEMIES only (your own trail is gone). Lines join consecutive observations only (no more long
+  lines across the map after an indicator reappears elsewhere). Labels are drawn last on a dark backing.
+- Roles: each enemy's role (GLD / MID / EXP / JGL / ROM) is ESTIMATED from where it has been seen
+  (outer lane top-left = EXP, bottom-right = Gold, diagonal = Mid, interior = Jungle, 3+ areas = Roam),
+  needs ~8 observations, trail and label are colour-coded, and "Unseen:" lists the role of each missing
+  enemy. A trailing ? means the guess is not firm. This is NOT read from the hero icon (no hero
+  recognition yet). If your map has the lanes the other way round tick "Swap EXP / Gold lane sides".
+  Lane boundaries are measured approximations.
+- Covered enemies: an icon whose outline is mostly hidden by another icon is accepted only with a clean
+  full-circle rim of one team colour (real example: score 1.49, rim 12/12 sectors; decoys <= 0.83 rim
+  confidence). Tuned on five real frames.
+- Verified here: synthetic icons, five real minimaps, 24 tracking checks. Radar drawing and the
+  calibration checkbox are not compiled/run here.

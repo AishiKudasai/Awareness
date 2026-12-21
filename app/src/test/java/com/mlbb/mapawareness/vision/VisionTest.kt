@@ -45,4 +45,11 @@ class VisionTest {
         val failures = VisionSelfTest.runReal04(px, w, h)
         assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
+
+    @Test
+    fun realMinimapFiveCoveredEnemy() {
+        val (px, w, h) = load("real_minimap_05.png")
+        val failures = VisionSelfTest.runReal05(px, w, h)
+        assertTrue(failures.joinToString("; "), failures.isEmpty())
+    }
 }

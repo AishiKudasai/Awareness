@@ -24,6 +24,7 @@ class MinimapPipeline(private val store: CalibrationStore) {
     private var pixels = IntArray(0)
     private var rowBuf = ByteArray(0)
     private var framesProcessed = 0L
+    private var lastUsableMs = 0L
     @Volatile private var snapshotRequested = false
 
     fun requestSnapshot() {
@@ -38,7 +39,8 @@ class MinimapPipeline(private val store: CalibrationStore) {
             tracker.updateConfig(
                 TrackingConfig(
                     expireMs = calibration.missingExpirySec * 1000L,
-                    trailMs = calibration.trailSec * 1000L
+                    trailMs = calibration.trailSec * 1000L,
+                    swapLaneSides = calibration.swapLaneSides
                 )
             )
             if (calibration.minimap != lastMinimapRect) {
@@ -62,6 +64,12 @@ class MinimapPipeline(private val store: CalibrationStore) {
 
         val frame = PixelFrame(rect.width, rect.height, pixels)
         val usable = MinimapRegionDetector.looksUsable(frame)
+        if (usable) {
+            // After a long stretch without a readable minimap (loading screen, menu, previous game)
+            // old tracks are meaningless: start clean instead of showing ghosts.
+            if (lastUsableMs != 0L && nowMs - lastUsableMs > 5000) tracker.reset()
+            lastUsableMs = nowMs
+        }
         val analysis = if (usable) processor.process(frame, calibration, nowMs) else null
         // An unreadable crop carries no information: tracks are left untouched, not marked missing.
         val tracking = tracker.update(analysis)

@@ -266,6 +266,48 @@ object TrackingSelfTest {
             val e = s.of(IndicatorType.ENEMY).firstOrNull()
             check(e != null && e.visibility == Visibility.RECENTLY_LOST && e.possiblyOccluded, "t20 occlusion by ally not recognised: " + e?.visibility)
         }
+        // 21. Lane geometry and the swap option.
+        run {
+            fun reg(x: Float, y: Float, swap: Boolean = false) = LaneMap.regionAt(x, y, swap)
+            check(reg(0.05f, 0.50f) == Region.EXP && reg(0.50f, 0.05f) == Region.EXP, "t21 top-left lane should be EXP")
+            check(reg(0.50f, 0.95f) == Region.GOLD && reg(0.95f, 0.50f) == Region.GOLD, "t21 bottom-right lane should be GOLD")
+            check(reg(0.50f, 0.50f) == Region.MID && reg(0.62f, 0.38f) == Region.MID, "t21 centre/diagonal should be MID")
+            check(reg(0.20f, 0.42f) == Region.JUNGLE && reg(0.72f, 0.62f) == Region.JUNGLE, "t21 interior should be JUNGLE")
+            check(reg(0.08f, 0.92f) == Region.ALLY_BASE && reg(0.92f, 0.08f) == Region.ENEMY_BASE, "t21 bases")
+            check(reg(0.05f, 0.50f, true) == Region.GOLD && reg(0.50f, 0.95f, true) == Region.EXP, "t21 swap sides")
+        }
+
+        // 22. Role from where an enemy is seen: stays in the gold lane => GOLD, with a confidence.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..11) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.95f))))
+            val t = s.tracks.firstOrNull()
+            check(t != null && t.role == Role.GOLD && t.region == Region.GOLD, "t22 role " + t?.role + " region " + t?.region)
+            check(t != null && (t.roleConfidence ?: 0f) >= 0.9f, "t22 role confidence " + t?.roleConfidence)
+            val m2 = TrackingManager()
+            var s2 = m2.update(null)
+            for (k in 0..3) s2 = m2.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.95f))))
+            check(s2.tracks.firstOrNull()?.role == null, "t22 role should wait for enough observations")
+        }
+
+        // 23. Role estimator rules.
+        run {
+            check(RoleEstimator.estimate(floatArrayOf(10f, 0f, 1f, 0f)).first == Role.EXP, "t23 exp")
+            check(RoleEstimator.estimate(floatArrayOf(4f, 4f, 4f, 4f)).first == Role.ROAM, "t23 roam")
+            check(RoleEstimator.estimate(floatArrayOf(1f, 1f, 1f, 1f)).first == null, "t23 too few observations")
+            check(RoleEstimator.estimate(floatArrayOf(5f, 5f, 0f, 0f)).first == null, "t23 two regions is not enough for roam")
+        }
+
+        // 24. Unobserved allies and unclassified icons are forgotten after seconds, enemies are kept.
+        run {
+            val m = TrackingManager()
+            for (k in 0..2) m.update(frame(1000L + 200L * k, listOf(enemy(0.8f, 0.8f)), listOf(ally(0.2f, 0.2f))))
+            var s = m.update(frame(1400 + 2000))
+            check(s.tracks.size == 2, "t24 both should still exist after 2 s: " + s.tracks.size)
+            s = m.update(frame(1400 + 3500))
+            check(s.of(IndicatorType.ALLY).isEmpty() && s.of(IndicatorType.ENEMY).size == 1, "t24 ally should be gone, enemy kept")
+        }
         return fails
     }
 }

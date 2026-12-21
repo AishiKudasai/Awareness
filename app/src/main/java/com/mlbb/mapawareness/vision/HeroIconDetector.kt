@@ -51,7 +51,9 @@ class HeroIconDetector {
         val out = ArrayList<Detection>()
         for (c in candidates(frame, config)) {
             val strong = c.voteScore >= config.minVoteScore
-            if (!strong && c.voteScore < config.minRimScore) continue
+            val rimRoute = !strong && c.voteScore >= config.minRimScore
+            val fullRimRoute = !strong && !rimRoute && c.voteScore >= config.minFullRimScore && c.coverage >= 0.95f
+            if (!strong && !rimRoute && !fullRimRoute) continue
             if (c.coverage < config.minCoverage) continue
             if (c.interiorStd < config.minInteriorStd) continue
             val recognition = 0.5f * c.coverage +
@@ -59,7 +61,8 @@ class HeroIconDetector {
                 0.2f * min(1f, c.interiorStd / 60f)
             if (recognition < config.minRecognition) continue
             val cls = classify(frame, c, config)
-            if (!strong && (cls.first == IndicatorType.UNKNOWN || cls.second < config.minRimConfidence)) continue
+            if (rimRoute && (cls.first == IndicatorType.UNKNOWN || cls.second < config.minRimConfidence)) continue
+            if (fullRimRoute && (cls.first == IndicatorType.UNKNOWN || cls.second < config.minFullRimConfidence)) continue
             out.add(
                 Detection(
                     type = cls.first,
@@ -134,7 +137,7 @@ class HeroIconDetector {
 
         // peaks: radius and 3x3 spatial smoothing tolerate small gradient noise
         // Only peaks that could still reach the final vote threshold are worth keeping.
-        val minPeak = 0.7f * config.minVoteScore
+        val minPeak = min(0.7f * config.minVoteScore, config.minFullRimScore)
         class Peak(val x: Int, val y: Int, val r: Int, val score: Float)
         val peaks = ArrayList<Peak>()
         for (ri in 0 until nr) {

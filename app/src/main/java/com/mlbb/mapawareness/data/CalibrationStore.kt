@@ -18,7 +18,8 @@ class CalibrationStore(context: Context) {
             sensitivity = prefs.getFloat("sensitivity", d.sensitivity).coerceIn(0f, 1f),
             intervalMs = prefs.getInt("intervalMs", d.intervalMs).coerceIn(50, 2000),
             missingExpirySec = prefs.getInt("missingExpirySec", d.missingExpirySec).coerceIn(10, 180),
-            trailSec = prefs.getInt("trailSec", d.trailSec).coerceIn(5, 60)
+            trailSec = prefs.getInt("trailSec", d.trailSec).coerceIn(5, 60),
+            swapLaneSides = prefs.getBoolean("swapLaneSides", d.swapLaneSides)
         )
     }
 
@@ -31,6 +32,7 @@ class CalibrationStore(context: Context) {
         e.putInt("intervalMs", c.intervalMs)
         e.putInt("missingExpirySec", c.missingExpirySec)
         e.putInt("trailSec", c.trailSec)
+        e.putBoolean("swapLaneSides", c.swapLaneSides)
         e.apply()
     }
 

@@ -43,7 +43,9 @@ data class MinimapCalibration(
     /** Seconds after which an unobserved indicator is forgotten. */
     val missingExpirySec: Int = 90,
     /** Seconds of observed movement shown as a trail. */
-    val trailSec: Int = 20
+    val trailSec: Int = 20,
+    /** Flip which outer lane is EXP and which is gold. */
+    val swapLaneSides: Boolean = false
 ) {
     fun objectiveRegions(): List<Pair<ObjectiveId, NormRect>> =
         listOf(ObjectiveId.TURTLE to turtle, ObjectiveId.LORD to lord)

@@ -71,7 +71,10 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
         for (i in existing.indices) {
             if (match[i] < 0) existing[i].markMissed(now, dets, config)
         }
-        tracks.removeAll { it.drop || now - it.lastSeenMs > config.expireMs }
+        tracks.removeAll {
+            it.drop || now - it.lastSeenMs >
+                (if (it.type == IndicatorType.ENEMY) config.expireMs else config.nonEnemyExpireMs)
+        }
         for (t in tracks) t.history.prune(now)
     }
 
@@ -102,6 +105,7 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
             if (!t.confirmed || t.id == 0) continue
             val last = t.lastObserved ?: continue
             val est = movement.estimate(t.history.window(t.lastSeenMs, config.directionWindowMs))
+            val role = RoleEstimator.estimate(t.laneCounts)
             val recent = t.history.all().takeLast(5)
             val posConf = if (t.observationCount >= config.minDirectionSamples && recent.isNotEmpty()) {
                 recent.map { it.recognitionConfidence }.average().toFloat()
@@ -124,7 +128,10 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
                     classificationConfidence = t.classificationConfidence,
                     possiblyOccluded = t.possiblyOccluded,
                     reacquired = t.reacquired,
-                    trail = t.history.window(t.lastSeenMs, config.trailMs)
+                    trail = t.history.window(t.lastSeenMs, config.trailMs),
+                    region = LaneMap.regionAt(last.x, last.y, config.swapLaneSides),
+                    role = role.first,
+                    roleConfidence = if (role.first != null) role.second else null
                 )
             )
         }

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -47,6 +48,7 @@ class CalibrationActivity : AppCompatActivity() {
     private lateinit var seekTrail: SeekBar
     private lateinit var labelExpiry: TextView
     private lateinit var labelTrail: TextView
+    private lateinit var swapBox: CheckBox
     private var bitmap: Bitmap? = null
     private var target = 0 // 0 = minimap, 1 = turtle, 2 = lord
     private var updating = false
@@ -129,6 +131,21 @@ class CalibrationActivity : AppCompatActivity() {
         labelExpiry = label(""); seekExpiry = seek(170); root.addView(labelExpiry); root.addView(seekExpiry)
         labelTrail = label(""); seekTrail = seek(55); root.addView(labelTrail); root.addView(seekTrail)
 
+        root.addView(label("LANES", 16f))
+        root.addView(label("Roles are estimated from where each enemy is seen. EXP = top-left lane, Gold = bottom-right lane. Tick the box if your map is the other way round."))
+        swapBox = CheckBox(this).apply {
+            text = "Swap EXP / Gold lane sides"
+            setTextColor(Color.WHITE)
+            isChecked = cal.swapLaneSides
+            setOnCheckedChangeListener { _, checked ->
+                if (!updating) {
+                    cal = cal.copy(swapLaneSides = checked)
+                    store.save(cal)
+                }
+            }
+        }
+        root.addView(swapBox)
+
         val reset = Button(this).apply {
             text = "Reset all calibration"
             setOnClickListener {
@@ -179,6 +196,7 @@ class CalibrationActivity : AppCompatActivity() {
         seekInterval.progress = cal.intervalMs - 100
         seekExpiry.progress = cal.missingExpirySec - 10
         seekTrail.progress = cal.trailSec - 5
+        swapBox.isChecked = cal.swapLaneSides
         updating = false
         refreshLabels()
         preview.setData(bitmap, cal)

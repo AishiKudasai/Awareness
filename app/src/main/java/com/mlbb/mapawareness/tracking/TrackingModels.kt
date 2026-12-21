@@ -65,7 +65,12 @@ data class TrackSnapshot(
     /** True if this track has been re-matched after being UNOBSERVED (identity is uncertain). */
     val reacquired: Boolean,
     /** Actual observed positions within the trail window, oldest first. Never estimates. */
-    val trail: List<Observation> = emptyList()
+    val trail: List<Observation> = emptyList(),
+    /** Region of the last OBSERVED position. */
+    val region: Region = Region.JUNGLE,
+    /** Estimated role from where this indicator has been seen. Null until enough observations. */
+    val role: Role? = null,
+    val roleConfidence: Float? = null
 )
 
 data class TrackingSnapshot(
@@ -85,6 +90,9 @@ data class TrackingConfig(
     val reacquireWindowMs: Long = 15_000,
     val expireMs: Long = 90_000,
     val trailMs: Long = 20_000,
+    /** Unobserved allies / player / unclassified icons are forgotten quickly: they are not worth a ghost. */
+    val nonEnemyExpireMs: Long = 3_000,
+    val swapLaneSides: Boolean = false,
     val gateBase: Float = 0.04f,
     val maxSpeed: Float = 0.12f,
     val reacquireMaxDist: Float = 0.30f,

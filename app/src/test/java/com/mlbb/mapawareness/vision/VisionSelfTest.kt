@@ -17,7 +17,15 @@ object VisionSelfTest {
     const val GREEN = 0xFF20C040.toInt()
     const val ORANGE = 0xFFFFA000.toInt()
 
-    fun blank(): IntArray = IntArray(W * H) { BG }
+    /** Minimap-like background: blue ally-base zone bottom-left, red enemy-base zone top-right. */
+    fun blank(): IntArray {
+        val p = IntArray(W * H) { BG }
+        for (y in 0 until H) for (x in 0 until W) {
+            if (hypot(x.toFloat(), (H - 1 - y).toFloat()) < 100f) p[y * W + x] = 0xFF225C81.toInt()
+            if (hypot((W - 1 - x).toFloat(), y.toFloat()) < 100f) p[y * W + x] = 0xFF653035.toInt()
+        }
+        return p
+    }
 
     /** Portrait-like icon: dark outline, coloured rim, textured interior. */
     fun hero(p: IntArray, cx: Int, cy: Int, r: Int, rim: Int) {
@@ -138,8 +146,14 @@ object VisionSelfTest {
             check(ref != null && Math.abs(ref.width - ref.height) <= 3, "case6 reference rect should stay square " + ref)
         }
 
-        // 7. Blank frame is flagged unusable.
+        // 7. Blank frames, detailed non-minimap frames and minimap-like frames.
         check(!MinimapRegionDetector.looksUsable(PixelFrame(W, H, IntArray(W * H))), "case7 blank frame")
+        run {
+            val rnd = Random(9)
+            val world = IntArray(W * H) { (0xFF shl 24) or (rnd.nextInt(80) shl 16) or ((60 + rnd.nextInt(120)) shl 8) or rnd.nextInt(80) }
+            check(!MinimapRegionDetector.looksUsable(PixelFrame(W, H, world)), "case7 detailed non-minimap frame accepted")
+            check(MinimapRegionDetector.looksUsable(PixelFrame(W, H, blank().also { hero(it, 150, 150, 21, RED_RIM) })), "case7 minimap-like frame rejected")
+        }
 
         return fails
     }
@@ -153,6 +167,7 @@ object VisionSelfTest {
      */
     fun runReal01(pixels: IntArray, w: Int, h: Int): List<String> {
         val fails = ArrayList<String>()
+        if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add("real01 not recognised as a minimap")
         for (s in floatArrayOf(0f, 0.5f, 1f)) {
             val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
             val all = a.enemies + a.allies + a.self + a.unclassified
@@ -170,6 +185,7 @@ object VisionSelfTest {
      */
     fun runReal02(pixels: IntArray, w: Int, h: Int): List<String> {
         val fails = ArrayList<String>()
+        if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add("real02 not recognised as a minimap")
         val truth = listOf(0.196f to 0.421f, 0.219f to 0.620f, 0.428f to 0.556f, 0.343f to 0.471f, 0.110f to 0.544f, 0.046f to 0.679f)
         for (s in floatArrayOf(0f, 0.5f, 1f)) {
             val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
@@ -200,6 +216,7 @@ object VisionSelfTest {
      */
     fun runReal03(pixels: IntArray, w: Int, h: Int): List<String> {
         val fails = ArrayList<String>()
+        if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add("real03 not recognised as a minimap")
         val truth = listOf(0.415f to 0.562f, 0.303f to 0.450f, 0.374f to 0.332f)
         for (s in floatArrayOf(0f, 0.5f, 1f)) {
             val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
@@ -225,6 +242,7 @@ object VisionSelfTest {
      */
     fun runReal04(pixels: IntArray, w: Int, h: Int): List<String> {
         val fails = ArrayList<String>()
+        if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add("real04 not recognised as a minimap")
         val truth = listOf(0.197f to 0.456f, 0.479f to 0.456f, 0.315f to 0.444f)
         for (s in floatArrayOf(0f, 0.5f, 1f)) {
             val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
@@ -238,6 +256,33 @@ object VisionSelfTest {
             if (!near(a.self, 0.197f, 0.456f)) fails.add("real04 s=" + s + " player missing")
             if (!near(a.enemies, 0.479f, 0.456f)) fails.add("real04 s=" + s + " dark-haired enemy missing")
             if (!near(a.enemies, 0.315f, 0.444f)) fails.add("real04 s=" + s + " overlapped blonde enemy missing")
+        }
+        return fails
+    }
+
+    /**
+     * REAL crop 5 (MLBB, 00:26): the player (green rim) overlaps a blonde enemy, whose outline is
+     * mostly covered (vote score 1.49), plus a dark-haired enemy near the centre. Minion-wave dots,
+     * towers, pits and jungle markers must not be reported.
+     */
+    fun runReal05(pixels: IntArray, w: Int, h: Int): List<String> {
+        val fails = ArrayList<String>()
+        if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add("real05 not recognised as a minimap")
+        val truth = listOf(0.191f to 0.679f, 0.615f to 0.379f, 0.203f to 0.603f)
+        for (s in floatArrayOf(0f, 0.5f, 1f)) {
+            val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
+            val all = a.enemies + a.allies + a.self + a.unclassified
+            for (d in all) {
+                if (truth.none { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.05 }) {
+                    fails.add("real05 s=" + s + " false detection at " + d.x + "," + d.y + " type " + d.type)
+                }
+            }
+            if (a.allies.isNotEmpty()) fails.add("real05 s=" + s + " wrongly claimed an ally")
+            if (s >= 0.5f) {
+                if (!near(a.self, 0.191f, 0.679f, 0.05f)) fails.add("real05 s=" + s + " player missing")
+                if (!near(a.enemies, 0.615f, 0.379f, 0.05f)) fails.add("real05 s=" + s + " dark-haired enemy missing")
+                if (!near(a.enemies, 0.203f, 0.603f, 0.05f)) fails.add("real05 s=" + s + " covered blonde enemy missing")
+            }
         }
         return fails
     }

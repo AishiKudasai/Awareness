@@ -25,6 +25,8 @@ internal class MutableTrack(
     var classificationConfidence = 0f
     var possiblyOccluded = false
     var reacquired = false
+    /** Time-decayed counts of where this indicator was seen: EXP, GOLD, MID, JUNGLE. */
+    val laneCounts = FloatArray(4)
     val history = ObservationHistory(config.historyRetentionMs, config.historyMaxPoints)
 
     fun observe(d: Detection, now: Long, config: TrackingConfig) {
@@ -44,6 +46,9 @@ internal class MutableTrack(
             smoothedY = a * d.y + (1 - a) * smoothedY
             classificationConfidence = 0.7f * classificationConfidence + 0.3f * d.colorConfidence
         }
+        val idx = RoleEstimator.index(LaneMap.regionAt(d.x, d.y, config.swapLaneSides))
+        for (k in laneCounts.indices) laneCounts[k] *= 0.995f
+        if (idx >= 0) laneCounts[idx] += 1f
         observationCount++
         consecutiveHits++
         if (!confirmed && consecutiveHits >= config.confirmHits) confirmed = true
