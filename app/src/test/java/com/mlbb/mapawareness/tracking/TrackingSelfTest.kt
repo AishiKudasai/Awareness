@@ -308,6 +308,88 @@ object TrackingSelfTest {
             s = m.update(frame(1400 + 3500))
             check(s.of(IndicatorType.ALLY).isEmpty() && s.of(IndicatorType.ENEMY).size == 1, "t24 ally should be gone, enemy kept")
         }
+        // 25. Direction accuracy under realistic jitter: 45 degrees down-right at 0.06/s, 5 analyses/s.
+        run {
+            val rnd = java.util.Random(7)
+            val errors = ArrayList<Double>()
+            for (trial in 0 until 200) {
+                val m = TrackingManager()
+                var s = m.update(null)
+                for (k in 0..14) {
+                    val x = 0.30f + 0.06f * 0.7071f * 0.2f * k + (rnd.nextGaussian() * 0.005).toFloat()
+                    val y = 0.30f + 0.06f * 0.7071f * 0.2f * k + (rnd.nextGaussian() * 0.005).toFloat()
+                    s = m.update(frame(1000L + 200L * k, listOf(enemy(x, y))))
+                }
+                val mv = s.tracks.firstOrNull()?.movement
+                val ang = mv?.angleDeg
+                if (mv == null || mv.stationary || ang == null) errors.add(180.0)
+                else errors.add(Math.abs(((ang - 45.0 + 540.0) % 360.0) - 180.0))
+            }
+            errors.sort()
+            val p90 = errors[(errors.size * 0.9).toInt()]
+            check(p90 < 20.0, "t25 direction error p90 = " + p90 + " deg (median " + errors[100] + ")")
+        }
+
+        // 26. A turn is followed quickly: after a reversal the arrow must not keep pointing the old way.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            var x = 0.30f
+            for (k in 0..11) { x += 0.02f; s = m.update(frame(1000L + 200L * k, listOf(enemy(x, 0.5f)))) }
+            check(s.tracks[0].movement?.compass == Compass8.E, "t26 should be heading E before the turn")
+            val wrongWay = ArrayList<Int>()
+            for (k in 12..19) {
+                x -= 0.02f
+                s = m.update(frame(1000L + 200L * k, listOf(enemy(x, 0.5f))))
+                val mv = s.tracks[0].movement
+                val confidentEast = mv != null && !mv.stationary && (mv.vx > 0f) && mv.directionConfidence >= 0.35f
+                if (confidentEast) wrongWay.add(k - 11)
+            }
+            check(wrongWay.none { it >= 3 }, "t26 still confidently pointing the old way after 3 frames: " + wrongWay)
+            val mvEnd = s.tracks[0].movement
+            check(mvEnd != null && mvEnd.vx < 0f && mvEnd.directionConfidence >= 0.5f, "t26 should point back W with confidence: " + mvEnd?.compass + " " + mvEnd?.directionConfidence)
+        }
+
+        // 27. A stationary indicator with jitter must not get a direction arrow.
+        run {
+            val rnd = java.util.Random(11)
+            var arrows = 0
+            for (trial in 0 until 200) {
+                val m = TrackingManager()
+                var s = m.update(null)
+                for (k in 0..14) {
+                    s = m.update(frame(1000L + 200L * k, listOf(enemy(0.5f + (rnd.nextGaussian() * 0.005).toFloat(), 0.5f + (rnd.nextGaussian() * 0.005).toFloat()))))
+                }
+                val mv = s.tracks.firstOrNull()?.movement
+                if (mv != null && !mv.stationary && mv.directionConfidence >= 0.35f) arrows++
+            }
+            check(arrows <= 6, "t27 false arrows on stationary indicators: " + arrows + " of 200")
+        }
+
+        // 28. After a long gap the old velocity is discarded (no stale arrow).
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..9) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.30f + 0.02f * k, 0.5f))))
+            check(s.tracks[0].movement?.compass == Compass8.E, "t28 heading before the gap")
+            // a gap shorter than 1.5 s keeps the estimate; a longer one discards it
+            s = m.update(frame(2800 + 1200, listOf(enemy(0.50f, 0.50f))))
+            check(s.tracks[0].movement != null, "t28 short gap should keep the estimate")
+            s = m.update(frame(4000 + 2200, listOf(enemy(0.70f, 0.50f))))
+            check(s.tracks[0].movement == null, "t28 movement should restart after a long gap: " + s.tracks[0].movement)
+        }
+
+        // 29. Display easing: converges, never overshoots, takes the short way round for angles.
+        run {
+            val f = Ease.factor(16f, 70f)
+            check(f > 0f && f < 1f && Ease.factor(160f, 70f) > f, "t29 factor monotonic")
+            var v = 0f
+            for (i in 0 until 60) v += (1f - v) * f
+            check(v > 0.99f && v <= 1f, "t29 convergence " + v)
+            val a = Ease.angle(350f, 10f, 0.5f)
+            check(Ease.angleDiff(a, 0f) < 1f, "t29 angle wrap " + a)
+            check(Ease.angleDiff(10f, 350f) == 20f, "t29 angleDiff")
+        }
         return fails
     }
 }

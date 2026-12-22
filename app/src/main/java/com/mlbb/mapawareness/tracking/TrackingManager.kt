@@ -104,7 +104,7 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
         for (t in tracks) {
             if (!t.confirmed || t.id == 0) continue
             val last = t.lastObserved ?: continue
-            val est = movement.estimate(t.history.window(t.lastSeenMs, config.directionWindowMs))
+            val est = movement.estimate(t.motion)
             val role = RoleEstimator.estimate(t.laneCounts)
             val recent = t.history.all().takeLast(5)
             val posConf = if (t.observationCount >= config.minDirectionSamples && recent.isNotEmpty()) {

@@ -27,6 +27,7 @@ internal class MutableTrack(
     var reacquired = false
     /** Time-decayed counts of where this indicator was seen: EXP, GOLD, MID, JUNGLE. */
     val laneCounts = FloatArray(4)
+    val motion = MotionFilter()
     val history = ObservationHistory(config.historyRetentionMs, config.historyMaxPoints)
 
     fun observe(d: Detection, now: Long, config: TrackingConfig) {
@@ -36,16 +37,12 @@ internal class MutableTrack(
         previousObserved = lastObserved
         lastObserved = o
         lastSeenMs = now
-        if (observationCount == 0) {
-            smoothedX = d.x
-            smoothedY = d.y
-            classificationConfidence = d.colorConfidence
-        } else {
-            val a = config.smoothing
-            smoothedX = a * d.x + (1 - a) * smoothedX
-            smoothedY = a * d.y + (1 - a) * smoothedY
-            classificationConfidence = 0.7f * classificationConfidence + 0.3f * d.colorConfidence
-        }
+        motion.update(now, d.x, d.y, config.measurementSigma, config.accelSigma)
+        smoothedX = motion.x
+        smoothedY = motion.y
+        classificationConfidence =
+            if (observationCount == 0) d.colorConfidence
+            else 0.7f * classificationConfidence + 0.3f * d.colorConfidence
         val idx = RoleEstimator.index(LaneMap.regionAt(d.x, d.y, config.swapLaneSides))
         for (k in laneCounts.indices) laneCounts[k] *= 0.995f
         if (idx >= 0) laneCounts[idx] += 1f

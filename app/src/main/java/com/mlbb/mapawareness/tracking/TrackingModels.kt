@@ -98,11 +98,20 @@ data class TrackingConfig(
     val reacquireMaxDist: Float = 0.30f,
     val overlapRadius: Float = 0.07f,
     val maxTracksPerType: Int = 5,
-    val smoothing: Float = 0.5f,
-    val directionWindowMs: Long = 2500,
     val minDirectionSamples: Int = 3,
     val minDirectionSpanMs: Long = 400,
-    val stationaryDisp: Float = 0.015f,
+    /** Jitter of the detected icon centre, in minimap-widths (about 2 px of a 340 px minimap). */
+    val measurementSigma: Float = 0.006f,
+    /**
+     * How quickly a hero can change velocity (minimap-widths per second squared). Chosen by simulation
+     * (noisy tracks at 5 and 10 analyses/s): 0.25 was far too jumpy; 0.04 gives ~6-8 degrees error at the
+     * 90th percentile, follows a reversal in ~0.6-0.7 s and shows almost no arrows on stationary heroes.
+     */
+    val accelSigma: Float = 0.04f,
+    /** Below this speed (minimap-widths per second) an indicator counts as stationary. */
+    val minSpeed: Float = 0.012f,
+    /** Angular uncertainty (radians) at which direction confidence reaches 0. */
+    val directionSigmaLimit: Float = 0.7f,
     val historyRetentionMs: Long = 60_000,
     val historyMaxPoints: Int = 300
 )

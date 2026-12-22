@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 import com.mlbb.mapawareness.capture.AnalysisSnapshot
+import com.mlbb.mapawareness.tracking.Ease
 import com.mlbb.mapawareness.tracking.Observation
 import com.mlbb.mapawareness.tracking.Role
 import com.mlbb.mapawareness.tracking.TrackSnapshot
@@ -31,7 +32,10 @@ import kotlin.math.sin
  *    gaps are never bridged.
  *  - An enemy that is not visible stays as a dashed ring at its LAST OBSERVED position with the
  *    time since it was seen. Allies, the player and unclassified icons leave no ghosts.
- *  - Yellow arrows are movement ESTIMATES. Labels are drawn last so nothing covers them.
+ *  - Yellow arrows are movement ESTIMATES from past observations (length shows speed, fades with
+ *    uncertainty, hidden when the direction cannot be told from jitter). Labels are drawn last.
+ *  - Rings and arrows ease toward the latest filtered position every display frame, so motion looks
+ *    smooth between analyses. Easing only blends real observations; nothing is extrapolated.
  */
 class RadarView(context: Context) : View(context) {
 
@@ -39,6 +43,12 @@ class RadarView(context: Context) : View(context) {
     private var snapshot: AnalysisSnapshot? = null
     private var bitmap: Bitmap? = null
     private val density = resources.displayMetrics.density
+
+    /** What is currently DRAWN for a visible track (eased toward its latest filtered position). */
+    private class Shown(var x: Float, var y: Float, var angle: Float, var hasAngle: Boolean)
+    private val shown = HashMap<Int, Shown>()
+    private var lastFrameNs = 0L
+    private val glyphs = arrayOf("\u2191", "\u2197", "\u2192", "\u2198", "\u2193", "\u2199", "\u2190", "\u2196")
 
     private fun stroke(color: String, widthDp: Float, alpha: Int = 255) =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -126,6 +136,14 @@ class RadarView(context: Context) : View(context) {
         return " " + roleTag(r) + (if ((t.roleConfidence ?: 0f) < 0.75f) "?" else "")
     }
 
+    /** Compass arrow (up = N) for a visible indicator whose direction is reasonably certain. */
+    private fun directionGlyph(t: TrackSnapshot): String {
+        val mv = t.movement ?: return ""
+        val compass = mv.compass ?: return ""
+        if (t.visibility != Visibility.VISIBLE || mv.stationary || mv.directionConfidence < 0.4f) return ""
+        return " " + glyphs[compass.ordinal]
+    }
+
     private class Line(val segments: List<Pair<String, Int>>)
 
     override fun onDraw(canvas: Canvas) {
@@ -163,25 +181,66 @@ class RadarView(context: Context) : View(context) {
 
             val tracks = s.tracking?.tracks ?: emptyList()
             val ringR = 11f * density
-            // 1) rings: visible now, or the dashed last-known ring of a missing ENEMY only
+
+            // ease what is drawn toward the latest filtered positions / directions
+            val nowNs = System.nanoTime()
+            val dtMs = if (lastFrameNs == 0L) 16f else min(100f, (nowNs - lastFrameNs) / 1_000_000f)
+            lastFrameNs = nowNs
+            val f = Ease.factor(dtMs, 70f)
+            var animating = false
+            val liveIds = HashSet<Int>()
             for (t in tracks) {
-                val cx = left + t.lastObserved.x * mapW
-                val cy = t.lastObserved.y * mapH
-                if (t.visibility == Visibility.VISIBLE) {
+                if (t.visibility != Visibility.VISIBLE) continue
+                liveIds.add(t.id)
+                var sh = shown[t.id]
+                if (sh == null) {
+                    sh = Shown(t.smoothedX, t.smoothedY, 0f, false)
+                    shown[t.id] = sh
+                } else {
+                    sh.x += (t.smoothedX - sh.x) * f
+                    sh.y += (t.smoothedY - sh.y) * f
+                    if (hypot(t.smoothedX - sh.x, t.smoothedY - sh.y) > 0.0008f) animating = true
+                }
+                val mv = t.movement
+                val ang = mv?.angleDeg
+                if (mv != null && !mv.stationary && ang != null) {
+                    if (!sh.hasAngle) {
+                        sh.angle = ang
+                        sh.hasAngle = true
+                    } else {
+                        sh.angle = Ease.angle(sh.angle, ang, f)
+                        if (Ease.angleDiff(sh.angle, ang) > 1f) animating = true
+                    }
+                } else {
+                    sh.hasAngle = false
+                }
+            }
+            shown.keys.retainAll(liveIds)
+
+            // 1) rings: visible now (at the eased position), or the dashed last-known ring of a missing ENEMY
+            for (t in tracks) {
+                val sh = shown[t.id]
+                if (t.visibility == Visibility.VISIBLE && sh != null) {
+                    val cx = left + sh.x * mapW
+                    val cy = sh.y * mapH
                     canvas.drawCircle(cx, cy, ringR, ringFor(t.type))
-                    drawArrow(canvas, t, cx, cy)
+                    drawArrow(canvas, t, sh, cx, cy, mapW)
                 } else if (t.type == IndicatorType.ENEMY) {
-                    canvas.drawCircle(cx, cy, ringR, lostEnemy)
+                    canvas.drawCircle(left + t.lastObserved.x * mapW, t.lastObserved.y * mapH, ringR, lostEnemy)
                 }
             }
             // 2) trails: enemies only, on top of rings, never across gaps
-            for (t in tracks) if (t.type == IndicatorType.ENEMY) drawTrail(canvas, t, left, mapW, mapH)
+            for (t in tracks) if (t.type == IndicatorType.ENEMY) drawTrail(canvas, t, left, mapW, mapH, shown[t.id])
             // 3) labels last, on a dark backing, nudged so they do not overlap
             val placed = ArrayList<RectF>()
             for (t in tracks) {
+                val sh = shown[t.id]
+                val x = if (t.visibility == Visibility.VISIBLE && sh != null) sh.x else t.lastObserved.x
+                val y = if (t.visibility == Visibility.VISIBLE && sh != null) sh.y else t.lastObserved.y
                 if (t.visibility != Visibility.VISIBLE && t.type != IndicatorType.ENEMY) continue
-                drawLabel(canvas, t, left + t.lastObserved.x * mapW, t.lastObserved.y * mapH, ringR, mapW, mapH, left, placed)
+                drawLabel(canvas, t, left + x * mapW, y * mapH, ringR, mapW, mapH, left, placed)
             }
+            if (animating) postInvalidateOnAnimation()
         } else {
             canvas.drawText("No minimap frame yet", 8f * density, 20f * density, text.also { it.color = textColor })
         }
@@ -235,15 +294,18 @@ class RadarView(context: Context) : View(context) {
         c.drawCircle(left + d.x * mapW, d.y * mapH, max(d.radius * mapW, 6f * density), p)
     }
 
-    /** Movement ESTIMATE (yellow), only when direction is reasonably supported by observations. */
-    private fun drawArrow(c: Canvas, t: TrackSnapshot, cx: Float, cy: Float) {
+    /**
+     * Movement ESTIMATE (yellow). Shown only when the direction is supported by the motion filter;
+     * length grows with speed (about 1.5 s of travel, clamped) and opacity with confidence.
+     */
+    private fun drawArrow(c: Canvas, t: TrackSnapshot, sh: Shown, cx: Float, cy: Float, mapW: Float) {
         val mv = t.movement ?: return
-        val angle = mv.angleDeg ?: return
-        if (mv.stationary || mv.directionConfidence < 0.35f) return
-        val rad = Math.toRadians(angle.toDouble())
-        val len = 18f * density
+        if (mv.stationary || !sh.hasAngle || mv.directionConfidence < 0.4f) return
+        val rad = Math.toRadians(sh.angle.toDouble())
+        val len = (mv.speed * 1.5f * mapW).coerceIn(10f * density, 40f * density)
         val ex = cx + (cos(rad) * len).toFloat()
         val ey = cy + (sin(rad) * len).toFloat()
+        estimate.alpha = (110 + 145 * mv.directionConfidence).toInt().coerceIn(0, 255)
         c.drawLine(cx, cy, ex, ey, estimate)
         for (side in intArrayOf(-1, 1)) {
             val back = rad + Math.PI + side * 0.5
@@ -255,7 +317,7 @@ class RadarView(context: Context) : View(context) {
     private fun connected(a: Observation, b: Observation) =
         b.timestampMs - a.timestampMs <= 1500 && hypot(b.x - a.x, b.y - a.y) <= 0.2f
 
-    private fun drawTrail(c: Canvas, t: TrackSnapshot, left: Float, mapW: Float, mapH: Float) {
+    private fun drawTrail(c: Canvas, t: TrackSnapshot, left: Float, mapW: Float, mapH: Float, sh: Shown?) {
         val pts = t.trail
         if (pts.size < 2) return
         val dim = if (t.visibility == Visibility.VISIBLE) 1f else 0.55f
@@ -277,6 +339,14 @@ class RadarView(context: Context) : View(context) {
             trailPaint.alpha = ((120 + 135 * frac) * dim).toInt()
             c.drawLine(left + a.x * mapW, a.y * mapH, left + b.x * mapW, b.y * mapH, trailPaint)
         }
+        // join the last observed point to where the ring is currently drawn (a few pixels at most)
+        val lastObs = pts[pts.size - 1]
+        if (sh != null && t.visibility == Visibility.VISIBLE && hypot(sh.x - lastObs.x, sh.y - lastObs.y) <= 0.05f) {
+            trailPaint.color = color
+            trailPaint.alpha = 255
+            c.drawLine(left + lastObs.x * mapW, lastObs.y * mapH, left + sh.x * mapW, sh.y * mapH, trailOutline)
+            c.drawLine(left + lastObs.x * mapW, lastObs.y * mapH, left + sh.x * mapW, sh.y * mapH, trailPaint)
+        }
         if (runStart < pts.size - 1) {
             val first = pts[runStart]
             trailDot.color = color
@@ -291,7 +361,8 @@ class RadarView(context: Context) : View(context) {
     ) {
         val label = when (t.type) {
             IndicatorType.ENEMY ->
-                "E" + t.id + roleSuffix(t) + (if (t.visibility == Visibility.VISIBLE) "" else " " + (t.unobservedForMs / 1000) + "s")
+                "E" + t.id + roleSuffix(t) + directionGlyph(t) +
+                    (if (t.visibility == Visibility.VISIBLE) "" else " " + (t.unobservedForMs / 1000) + "s")
             IndicatorType.ALLY -> "A" + t.id
             IndicatorType.SELF -> "YOU"
             IndicatorType.UNKNOWN -> "H?"

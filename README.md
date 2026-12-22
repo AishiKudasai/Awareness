@@ -133,3 +133,22 @@ the match (loading screen / previous game) that were never cleared.
   confidence). Tuned on five real frames.
 - Verified here: synthetic icons, five real minimaps, 24 tracking checks. Radar drawing and the
   calibration checkbox are not compiled/run here.
+
+## Phase 4d (accurate arrows, smooth radar)
+- Direction arrow: the 2.5 s average (which kept pointing the old way after a turn) is replaced by a
+  constant-velocity Kalman filter per indicator (`tracking/MotionFilter.kt`). It follows turns quickly,
+  ignores jitter, and its covariance gives the direction confidence (the angular error it implies).
+  Simulated noisy tracks (5 and 10 analyses/s): ~6-8 deg error at the 90th percentile for typical speeds,
+  a reversal is followed in ~0.6-0.7 s, ~1 false arrow per 200 stationary heroes. Parameters were chosen
+  from a sweep (acceleration 0.25 was far too jumpy; 0.04 chosen). After a gap of more than 1.5 s the old
+  velocity is discarded.
+- Arrow: length shows speed, opacity shows confidence, hidden when direction cannot be told from jitter.
+  Labels carry a compass arrow (up = N) when the direction is reasonably certain.
+- Smoothness: analysis now runs every 100 ms by default (was 200 ms; new setting key so existing installs
+  pick it up; range 50-1000 ms). Rings, arrows and angles ease toward the latest filtered position every
+  display frame (~70 ms time constant) and the view only redraws while something is moving. Easing blends
+  real observations; nothing is extrapolated ahead of what was seen.
+- Not measurable here: on-phone frame rate, battery use at 10 analyses/s (analysis took ~29 ms per frame
+  on the phone, so roughly 30% of one core at 100 ms), and how the arrows feel in a real fight. Real tracking
+  noise on the phone is unknown: the filter assumes ~2 px jitter on the 340 px minimap.
+- The arrow shows recent movement, not intent.

@@ -39,7 +39,7 @@ data class MinimapCalibration(
     /** 0 = strict (fewer false positives), 1 = sensitive (more detections). */
     val sensitivity: Float = 0.5f,
     /** Minimum time between analysed frames. */
-    val intervalMs: Int = 200,
+    val intervalMs: Int = 100,
     /** Seconds after which an unobserved indicator is forgotten. */
     val missingExpirySec: Int = 90,
     /** Seconds of observed movement shown as a trail. */

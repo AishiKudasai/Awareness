@@ -125,7 +125,7 @@ class CalibrationActivity : AppCompatActivity() {
 
         root.addView(label("DETECTION", 16f))
         labelSens = label(""); seekSens = seek(100); root.addView(labelSens); root.addView(seekSens)
-        labelInterval = label(""); seekInterval = seek(900); root.addView(labelInterval); root.addView(seekInterval)
+        labelInterval = label(""); seekInterval = seek(950); root.addView(labelInterval); root.addView(seekInterval)
 
         root.addView(label("HISTORY", 16f))
         labelExpiry = label(""); seekExpiry = seek(170); root.addView(labelExpiry); root.addView(seekExpiry)
@@ -193,7 +193,7 @@ class CalibrationActivity : AppCompatActivity() {
         seekW.progress = (r.width * 1000).toInt()
         seekH.progress = (r.height * 1000).toInt()
         seekSens.progress = (cal.sensitivity * 100).toInt()
-        seekInterval.progress = cal.intervalMs - 100
+        seekInterval.progress = cal.intervalMs - 50
         seekExpiry.progress = cal.missingExpirySec - 10
         seekTrail.progress = cal.trailSec - 5
         swapBox.isChecked = cal.swapLaneSides
@@ -214,7 +214,7 @@ class CalibrationActivity : AppCompatActivity() {
             else -> cal.copy(lord = rect)
         }.copy(
             sensitivity = seekSens.progress / 100f,
-            intervalMs = 100 + seekInterval.progress,
+            intervalMs = 50 + seekInterval.progress,
             missingExpirySec = 10 + seekExpiry.progress,
             trailSec = 5 + seekTrail.progress
         )
@@ -232,7 +232,7 @@ class CalibrationActivity : AppCompatActivity() {
         labelW.text = "Width: " + pct(seekW.progress) + " " + scope
         labelH.text = "Height: " + pct(seekH.progress) + " " + scope
         labelSens.text = "Detection sensitivity: " + seekSens.progress + "%  (higher = more detections, more false positives)"
-        labelInterval.text = "Analyse every: " + (100 + seekInterval.progress) + " ms"
+        labelInterval.text = "Analyse every: " + (50 + seekInterval.progress) + " ms  (lower = smoother, uses more battery)"
         labelExpiry.text = "Forget unobserved indicators after: " + (10 + seekExpiry.progress) + " s"
         labelTrail.text = "Movement trail length: " + (5 + seekTrail.progress) + " s"
     }
