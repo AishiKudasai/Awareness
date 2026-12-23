@@ -10,6 +10,11 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 import com.mlbb.mapawareness.capture.AnalysisSnapshot
+import com.mlbb.mapawareness.intelligence.ApproachInfo
+import com.mlbb.mapawareness.intelligence.ApproachLevel
+import com.mlbb.mapawareness.intelligence.ConfidenceBand
+import com.mlbb.mapawareness.intelligence.ThreatLevel
+import com.mlbb.mapawareness.tracking.ArrowPolicy
 import com.mlbb.mapawareness.tracking.Ease
 import com.mlbb.mapawareness.tracking.Observation
 import com.mlbb.mapawareness.tracking.Role
@@ -85,6 +90,7 @@ class RadarView(context: Context) : View(context) {
     private val ringSelf = stroke("#3DDC84", 2.5f)
     private val ringUnknown = stroke("#FFFFFF", 2.5f)
     private val lostEnemy = dashed("#FF4D4D")
+    private val approachPaint = dashed("#FF9800")
     private val estimate = stroke("#FFD54F", 2f)
     private val regionPaint = stroke("#FF9800", 1.5f).apply {
         pathEffect = DashPathEffect(floatArrayOf(8f, 6f), 0f)
@@ -138,17 +144,51 @@ class RadarView(context: Context) : View(context) {
 
     /** Compass arrow (up = N) for a visible indicator whose direction is reasonably certain. */
     private fun directionGlyph(t: TrackSnapshot): String {
+        if (!ArrowPolicy.shouldShow(t)) return ""
         val mv = t.movement ?: return ""
         val compass = mv.compass ?: return ""
-        if (t.visibility != Visibility.VISIBLE || mv.stationary || mv.directionConfidence < 0.4f) return ""
         return " " + glyphs[compass.ordinal]
+    }
+
+    /** "\u2192YOU 4s" for an enemy heading at the player (estimated), "\u2192LANE" for lane-level movement. */
+    private fun approachSuffix(ap: ApproachInfo?): String {
+        if (ap == null) return ""
+        return when (ap.level) {
+            ApproachLevel.TOWARD_YOUR_LANE -> " \u2192LANE"
+            else -> " \u2192YOU" + (ap.secondsToReach?.let { " " + Math.round(it) + "s" } ?: "")
+        }
+    }
+
+    /** Greedy word wrap to at most [maxLines] lines; the last line ends with an ellipsis if text was cut. */
+    private fun wrap(str: String, maxWidth: Float, maxLines: Int): List<String> {
+        val words = str.split(" ")
+        val out = ArrayList<String>()
+        var cur = ""
+        var i = 0
+        while (i < words.size) {
+            val cand = if (cur.isEmpty()) words[i] else cur + " " + words[i]
+            if (text.measureText(cand) <= maxWidth || cur.isEmpty()) {
+                cur = cand
+                i++
+            } else {
+                out.add(cur)
+                cur = ""
+                if (out.size == maxLines) break
+            }
+        }
+        if (out.size < maxLines && cur.isNotEmpty()) {
+            out.add(cur)
+        } else if (i < words.size && out.isNotEmpty()) {
+            out[out.size - 1] = out[out.size - 1].trimEnd().take(out[out.size - 1].length - 1) + "\u2026"
+        }
+        return out
     }
 
     private class Line(val segments: List<Pair<String, Int>>)
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
-        val footerH = 80f * density
+        val footerH = 100f * density
         val availH = height - footerH
         val s = snapshot
         val b = bitmap
@@ -229,6 +269,18 @@ class RadarView(context: Context) : View(context) {
                     canvas.drawCircle(left + t.lastObserved.x * mapW, t.lastObserved.y * mapH, ringR, lostEnemy)
                 }
             }
+            // approach lines: enemy -> player, only for enemies judged to be heading at you (an estimate)
+            val th = s.threat
+            val approachById = th?.approaches?.associateBy { it.trackId } ?: emptyMap()
+            val pf = th?.player
+            if (th != null && pf != null) {
+                for (ap in th.approaches) {
+                    if (ap.level == ApproachLevel.TOWARD_YOUR_LANE) continue
+                    val sh = shown[ap.trackId] ?: continue
+                    approachPaint.alpha = (90 + 150 * ap.confidence).toInt().coerceIn(0, 255)
+                    canvas.drawLine(left + sh.x * mapW, sh.y * mapH, left + pf.x * mapW, pf.y * mapH, approachPaint)
+                }
+            }
             // 2) trails: enemies only, on top of rings, never across gaps
             for (t in tracks) if (t.type == IndicatorType.ENEMY) drawTrail(canvas, t, left, mapW, mapH, shown[t.id])
             // 3) labels last, on a dark backing, nudged so they do not overlap
@@ -238,23 +290,36 @@ class RadarView(context: Context) : View(context) {
                 val x = if (t.visibility == Visibility.VISIBLE && sh != null) sh.x else t.lastObserved.x
                 val y = if (t.visibility == Visibility.VISIBLE && sh != null) sh.y else t.lastObserved.y
                 if (t.visibility != Visibility.VISIBLE && t.type != IndicatorType.ENEMY) continue
-                drawLabel(canvas, t, left + x * mapW, y * mapH, ringR, mapW, mapH, left, placed)
+                drawLabel(canvas, t, left + x * mapW, y * mapH, ringR, mapW, mapH, left, placed, approachById[t.id])
             }
             if (animating) postInvalidateOnAnimation()
         } else {
             canvas.drawText("No minimap frame yet", 8f * density, 20f * density, text.also { it.color = textColor })
         }
 
-        // footer
+        // footer: threat first, then why, then what is missing, then counts
         val lines = ArrayList<Line>()
         fun plain(t: String) = lines.add(Line(listOf(t to textColor)))
-        statusLines.forEach { plain(it) }
+        // the capture status is only worth a line when something is wrong
+        statusLines.filter { !it.contains("RUNNING") }.forEach { plain(it) }
         val a = snapshot?.analysis
         if (snapshot != null && a == null) {
             plain("Minimap not detected")
             plain("Open a match / check calibration")
         } else if (a != null) {
-            plain("Seen: E " + a.enemies.size + "  A " + a.allies.size + "  YOU " + a.self.size + "  H? " + a.unclassified.size)
+            val report = snapshot?.threat
+            if (report != null) {
+                val ta = report.assessment
+                val col = when (ta.level) {
+                    ThreatLevel.HIGH -> Color.parseColor("#FF4D4D")
+                    ThreatLevel.MEDIUM -> Color.parseColor("#FF9800")
+                    ThreatLevel.LOW -> Color.parseColor("#3DDC84")
+                    null -> Color.parseColor("#8FA3BF")
+                }
+                lines.add(Line(listOf(((ta.level?.name?.plus(": ") ?: "") + ta.headline) to col)))
+                val conf = ta.confidence?.let { " Confidence: " + ConfidenceBand.of(it).name + "." } ?: ""
+                for (w in wrap(ta.explanation + conf, width - 16f * density, 3)) plain(w)
+            }
             val tr = snapshot?.tracking
             if (tr != null) {
                 val unseen = tr.tracks
@@ -268,7 +333,8 @@ class RadarView(context: Context) : View(context) {
                     lines.add(Line(segs))
                 }
             }
-            plain("Analysis " + String.format("%.1f", a.processingMs) + " ms")
+            plain("E" + a.enemies.size + " A" + a.allies.size + " YOU" + a.self.size + " H?" + a.unclassified.size +
+                "  " + String.format("%.0f", a.processingMs) + "ms")
         }
         var y = height - footerH + 14f * density
         for (line in lines) {
@@ -295,12 +361,12 @@ class RadarView(context: Context) : View(context) {
     }
 
     /**
-     * Movement ESTIMATE (yellow). Shown only when the direction is supported by the motion filter;
+     * Movement ESTIMATE (yellow), ENEMIES ONLY (see ArrowPolicy). Shown only when the direction is supported by the motion filter;
      * length grows with speed (about 1.5 s of travel, clamped) and opacity with confidence.
      */
     private fun drawArrow(c: Canvas, t: TrackSnapshot, sh: Shown, cx: Float, cy: Float, mapW: Float) {
+        if (!ArrowPolicy.shouldShow(t) || !sh.hasAngle) return
         val mv = t.movement ?: return
-        if (mv.stationary || !sh.hasAngle || mv.directionConfidence < 0.4f) return
         val rad = Math.toRadians(sh.angle.toDouble())
         val len = (mv.speed * 1.5f * mapW).coerceIn(10f * density, 40f * density)
         val ex = cx + (cos(rad) * len).toFloat()
@@ -357,12 +423,12 @@ class RadarView(context: Context) : View(context) {
 
     private fun drawLabel(
         c: Canvas, t: TrackSnapshot, cx: Float, cy: Float, r: Float,
-        mapW: Float, mapH: Float, mapLeft: Float, placed: MutableList<RectF>
+        mapW: Float, mapH: Float, mapLeft: Float, placed: MutableList<RectF>, ap: ApproachInfo?
     ) {
         val label = when (t.type) {
             IndicatorType.ENEMY ->
                 "E" + t.id + roleSuffix(t) + directionGlyph(t) +
-                    (if (t.visibility == Visibility.VISIBLE) "" else " " + (t.unobservedForMs / 1000) + "s")
+                    (if (t.visibility == Visibility.VISIBLE) approachSuffix(ap) else " " + (t.unobservedForMs / 1000) + "s")
             IndicatorType.ALLY -> "A" + t.id
             IndicatorType.SELF -> "YOU"
             IndicatorType.UNKNOWN -> "H?"

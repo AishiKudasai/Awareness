@@ -2,6 +2,8 @@ package com.mlbb.mapawareness.capture
 
 import android.media.Image
 import com.mlbb.mapawareness.data.CalibrationStore
+import com.mlbb.mapawareness.intelligence.ThreatAnalyzer
+import com.mlbb.mapawareness.intelligence.ThreatConfig
 import com.mlbb.mapawareness.tracking.TrackingConfig
 import com.mlbb.mapawareness.tracking.TrackingManager
 import com.mlbb.mapawareness.vision.MinimapProcessor
@@ -20,6 +22,8 @@ class MinimapPipeline(private val store: CalibrationStore) {
     private var lastProcessMs = 0L
     private val processor = MinimapProcessor()
     private val tracker = TrackingManager()
+    private var threat = ThreatAnalyzer()
+    private var threatSwap = false
     private var lastMinimapRect: NormRect? = null
     private var pixels = IntArray(0)
     private var rowBuf = ByteArray(0)
@@ -36,6 +40,10 @@ class MinimapPipeline(private val store: CalibrationStore) {
         if (nowMs - lastReloadMs > 1000) {
             calibration = store.load()
             lastReloadMs = nowMs
+            if (calibration.swapLaneSides != threatSwap) {
+                threatSwap = calibration.swapLaneSides
+                threat = ThreatAnalyzer(ThreatConfig(swapLaneSides = threatSwap))
+            }
             tracker.updateConfig(
                 TrackingConfig(
                     expireMs = calibration.missingExpirySec * 1000L,
@@ -46,6 +54,7 @@ class MinimapPipeline(private val store: CalibrationStore) {
             if (calibration.minimap != lastMinimapRect) {
                 // Coordinates change meaning when the minimap box moves: old tracks are invalid.
                 tracker.reset()
+                threat.reset()
                 lastMinimapRect = calibration.minimap
             }
         }
@@ -67,12 +76,16 @@ class MinimapPipeline(private val store: CalibrationStore) {
         if (usable) {
             // After a long stretch without a readable minimap (loading screen, menu, previous game)
             // old tracks are meaningless: start clean instead of showing ghosts.
-            if (lastUsableMs != 0L && nowMs - lastUsableMs > 5000) tracker.reset()
+            if (lastUsableMs != 0L && nowMs - lastUsableMs > 5000) {
+                tracker.reset()
+                threat.reset()
+            }
             lastUsableMs = nowMs
         }
         val analysis = if (usable) processor.process(frame, calibration, nowMs) else null
         // An unreadable crop carries no information: tracks are left untouched, not marked missing.
         val tracking = tracker.update(analysis)
+        val threatReport = if (analysis != null) threat.update(tracking) else null
 
         val pw = 120
         val ph = (pw.toLong() * rect.height / rect.width).toInt().coerceAtLeast(1)
@@ -84,7 +97,7 @@ class MinimapPipeline(private val store: CalibrationStore) {
             }
         }
         framesProcessed++
-        AnalysisState.publish(AnalysisSnapshot(analysis, pw, ph, preview, usable, framesProcessed, if (analysis != null) tracking else null))
+        AnalysisState.publish(AnalysisSnapshot(analysis, pw, ph, preview, usable, framesProcessed, if (analysis != null) tracking else null, threatReport))
         return true
     }
 }

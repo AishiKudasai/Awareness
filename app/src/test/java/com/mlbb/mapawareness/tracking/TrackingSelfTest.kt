@@ -390,6 +390,36 @@ object TrackingSelfTest {
             check(Ease.angleDiff(a, 0f) < 1f, "t29 angle wrap " + a)
             check(Ease.angleDiff(10f, 350f) == 20f, "t29 angleDiff")
         }
+        // 30. Arrows: enemies only. Moving enemy yes; standing, lost, player, ally, unclassified no.
+        run {
+            fun arrowFor(type: IndicatorType, moving: Boolean): Boolean {
+                val m = TrackingManager()
+                var s = m.update(null)
+                for (k in 0..14) {
+                    val x = if (moving) 0.30f + 0.02f * k else 0.5f
+                    val d = det(type, x, 0.5f)
+                    val f = when (type) {
+                        IndicatorType.ENEMY -> frame(1000L + 200L * k, listOf(d))
+                        IndicatorType.ALLY -> frame(1000L + 200L * k, allies = listOf(d))
+                        IndicatorType.SELF -> FrameAnalysis(1000L + 200L * k, 344, 336, emptyList(), emptyList(), emptyList(), 1f, emptyList(), listOf(d))
+                        IndicatorType.UNKNOWN -> frame(1000L + 200L * k, unclassified = listOf(d))
+                    }
+                    s = m.update(f)
+                }
+                val t = s.tracks.firstOrNull() ?: return false
+                return ArrowPolicy.shouldShow(t)
+            }
+            check(arrowFor(IndicatorType.ENEMY, true), "t30 moving enemy should get an arrow")
+            check(!arrowFor(IndicatorType.ENEMY, false), "t30 standing enemy must have no arrow")
+            check(!arrowFor(IndicatorType.SELF, true), "t30 the player must never get an arrow")
+            check(!arrowFor(IndicatorType.ALLY, true), "t30 allies must never get an arrow")
+            check(!arrowFor(IndicatorType.UNKNOWN, true), "t30 unclassified icons must never get an arrow")
+            // a lost enemy gets none either
+            val m = TrackingManager()
+            for (k in 0..9) m.update(frame(1000L + 200L * k, listOf(enemy(0.30f + 0.02f * k, 0.5f))))
+            var s = m.update(frame(3500))
+            check(s.tracks.firstOrNull()?.let { ArrowPolicy.shouldShow(it) } == false, "t30 lost enemy must have no arrow")
+        }
         return fails
     }
 }

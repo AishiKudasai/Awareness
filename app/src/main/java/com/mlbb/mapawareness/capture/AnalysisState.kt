@@ -1,5 +1,6 @@
 package com.mlbb.mapawareness.capture
 
+import com.mlbb.mapawareness.intelligence.ThreatReport
 import com.mlbb.mapawareness.tracking.TrackingSnapshot
 import com.mlbb.mapawareness.vision.FrameAnalysis
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +21,8 @@ class AnalysisSnapshot(
     val preview: IntArray,
     val minimapUsable: Boolean,
     val framesProcessed: Long,
-    val tracking: TrackingSnapshot?
+    val tracking: TrackingSnapshot?,
+    val threat: ThreatReport? = null
 )
 
 object AnalysisState {

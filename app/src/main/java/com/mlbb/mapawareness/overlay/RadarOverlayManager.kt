@@ -29,7 +29,7 @@ class RadarOverlayManager(
         fun dp(v: Int) = (v * dm.density).toInt()
 
         val radar = RadarView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(220), dp(300))
+            layoutParams = LinearLayout.LayoutParams(dp(220), dp(322))
         }
 
         val title = TextView(context).apply {

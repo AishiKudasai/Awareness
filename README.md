@@ -152,3 +152,36 @@ the match (loading screen / previous game) that were never cleared.
   on the phone, so roughly 30% of one core at 100 ms), and how the arrows feel in a real fight. Real tracking
   noise on the phone is unknown: the filter assumes ~2 px jitter on the 340 px minimap.
 - The arrow shows recent movement, not intent.
+
+## Phase 4e (enemy-only arrows)
+- Movement arrows and the compass glyph in labels are now shown ONLY for enemies that are visible, moving
+  and have a reasonably certain direction (`tracking/ArrowPolicy.kt`, tested). The player, allies and
+  unclassified icons never get an arrow.
+- Measured on simulated tracks: after an enemy stops, the arrow vanishes after about 0.4 s (slow walker)
+  to 0.9-1.0 s (fast mover) at 10 analyses/s. The delay is the filter making sure it is a real stop
+  and not a wobble; a faster cut-off would make arrows flicker while heroes walk.
+
+## Phase 5 (threat intelligence)
+Package `intelligence/` (pure Kotlin, 10 simulated-fight checks):
+- PlayerLocator: your position comes ONLY from your own icon (green rim), seen now or lost for at most
+  1 s. Without it nothing distance-based is judged and the radar says "THREAT UNAVAILABLE".
+- ApproachDetector: a visible ENEMY is "approaching" only if it is moving, its direction is reasonably
+  certain, and its heading points at you: ENEMY_APPROACHING (within 25 deg, closing >= 0.03/s, within 0.35 of
+  the map, direction confidence >= 0.6), POSSIBLE_APPROACH (within 40 deg, closing >= 0.015/s, within 0.5),
+  TOWARD_YOUR_LANE (its current heading, extended 8 s, reaches the region you are in). A standing enemy,
+  one moving away, or one that is merely close is never reported. Candidates must hold 300 ms and are kept 1 s.
+- MissingEnemyMonitor + events: an enemy that stays out of sight raises ONE information event, and one more
+  when it is visible again. A missing enemy is never an approach, and at most adds a little caution
+  ("ENEMIES MISSING NEARBY", level LOW, location unknown).
+- GankDetector: score from enemies approaching/near, recently vanished enemies near you and allies next to you.
+  HIGH needs several enemies heading at you and more of them than you plus your nearby allies; MEDIUM
+  for one clear approach; LOW otherwise. LOW says it is not a guarantee of safety. The explanation
+  and a confidence band (null when there is no directional evidence) are included.
+- Events: CRITICAL (HIGH with several visible enemies), WARNING, INFORMATION; duplicate prevention
+  (same level+headline repeats only after 10 s, 6 s for HIGH), a level must hold 300 ms, rises always pass.
+- Radar: coloured threat line + explanation, dashed line from each approaching enemy to you, label
+  "E4 MID ->YOU 4s" (estimated seconds to reach you if its speed and heading do not change).
+- Measured in simulation: an enemy walking at you is flagged about 1.1 s after it starts moving, once its
+  direction is established; ETA counts down correctly; one alert for the whole approach.
+- NOT done: sound, system notifications and alert history (Phase 9); gank "intent" is never claimed;
+  thresholds come from simulation, not real fights, and need tuning on real matches.
