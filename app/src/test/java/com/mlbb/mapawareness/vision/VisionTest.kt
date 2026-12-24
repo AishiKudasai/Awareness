@@ -52,4 +52,25 @@ class VisionTest {
         val failures = VisionSelfTest.runReal05(px, w, h)
         assertTrue(failures.joinToString("; "), failures.isEmpty())
     }
+
+    @Test
+    fun realMinimapSixDeath() {
+        val (px, w, h) = load("real_minimap_06_death.png")
+        val f = VisionSelfTest.runReal06(px, w, h)
+        assertTrue(f.joinToString("; "), f.isEmpty())
+    }
+
+    @Test
+    fun realMinimapSevenRinglessPlayer() {
+        val (px, w, h) = load("real_minimap_07_kill.png")
+        val f = VisionSelfTest.runReal07(px, w, h)
+        assertTrue(f.joinToString("; "), f.isEmpty())
+    }
+
+    @Test
+    fun realMinimapEightEnemyNextToYou() {
+        val (px, w, h) = load("real_minimap_08_near.png")
+        val f = VisionSelfTest.runReal08(px, w, h)
+        assertTrue(f.joinToString("; "), f.isEmpty())
+    }
 }

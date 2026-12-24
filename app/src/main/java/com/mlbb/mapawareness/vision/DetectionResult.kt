@@ -22,7 +22,9 @@ data class Detection(
     val radius: Float,
     val recognitionConfidence: Float,
     val colorConfidence: Float,
-    val pixelCount: Int
+    val pixelCount: Int,
+    /** Portrait look (see [Appearance]); null if the icon is cut by the map edge. */
+    val appearance: FloatArray? = null
 )
 
 /** What is visible inside an objective region. Evidence only, no claims about intent. */

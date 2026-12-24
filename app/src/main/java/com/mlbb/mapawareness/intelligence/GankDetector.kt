@@ -25,7 +25,7 @@ class GankDetector(private val cfg: ThreatConfig) {
         if (player == null) {
             return ThreatAssessment(
                 null, "THREAT UNAVAILABLE",
-                "Your own icon is not reliably visible, so enemy distances to you cannot be judged.",
+                "Your own icon is not visible (you may be dead, or it is covered), so enemy distances to you cannot be judged.",
                 null, 0, 0, 0, 0, 0f, emptyList()
             )
         }
@@ -34,7 +34,9 @@ class GankDetector(private val cfg: ThreatConfig) {
         val strong = approaches.filter { it.level == ApproachLevel.ENEMY_APPROACHING }
         val possible = approaches.filter { it.level == ApproachLevel.POSSIBLE_APPROACH }
         val lane = approaches.filter { it.level == ApproachLevel.TOWARD_YOUR_LANE }
-        val core = (near.map { it.id } + strong.map { it.trackId } + possible.map { it.trackId }).distinct()
+        val engaged = approaches.filter { it.level == ApproachLevel.ENEMY_ENGAGING }
+        val hard = strong.size + engaged.size
+        val core = (near.map { it.id } + strong.map { it.trackId } + possible.map { it.trackId } + engaged.map { it.trackId }).distinct()
         val alliesNear = tracks.count {
             it.type == IndicatorType.ALLY && it.visibility == Visibility.VISIBLE &&
                 hypot(it.smoothedX - player.x, it.smoothedY - player.y) <= cfg.allyRadius
@@ -45,21 +47,22 @@ class GankDetector(private val cfg: ThreatConfig) {
         }
         val nearIdle = near.count { n -> approaches.none { it.trackId == n.id } }
 
-        val score = 2f * strong.size + 1f * (possible.size + lane.size) + 0.5f * nearIdle +
+        val score = 2f * hard + 1f * (possible.size + lane.size) + 0.5f * nearIdle +
             0.4f * min(missingNear.size, 3) - 0.8f * min(alliesNear, 3)
         val threatening = core.size
         val outnumbered = threatening > alliesNear + 1 // you plus the allies next to you
 
         val level = when {
-            strong.size >= 2 && outnumbered -> ThreatLevel.HIGH
-            threatening >= 3 && alliesNear == 0 && (strong.size + possible.size) >= 1 -> ThreatLevel.HIGH
+            hard >= 2 && outnumbered -> ThreatLevel.HIGH
+            threatening >= 3 && alliesNear == 0 && (hard + possible.size) >= 1 -> ThreatLevel.HIGH
             score >= 3.5f && outnumbered -> ThreatLevel.HIGH
-            score >= 1.5f || strong.isNotEmpty() || (possible.size + lane.size) >= 2 -> ThreatLevel.MEDIUM
+            score >= 1.5f || hard >= 1 || (possible.size + lane.size) >= 2 -> ThreatLevel.MEDIUM
             else -> ThreatLevel.LOW
         }
 
         val headline = when {
-            strong.isNotEmpty() && (strong.size + possible.size) >= 2 -> "POSSIBLE GANK"
+            hard >= 1 && (hard + possible.size) >= 2 -> "POSSIBLE GANK"
+            engaged.isNotEmpty() -> "ENEMY ENGAGING"
             strong.isNotEmpty() -> "ENEMY APPROACHING"
             possible.isNotEmpty() -> "POSSIBLE APPROACH"
             lane.isNotEmpty() -> "MOVEMENT TOWARD YOUR LANE"
@@ -70,19 +73,25 @@ class GankDetector(private val cfg: ThreatConfig) {
 
         val parts = ArrayList<String>()
         val moving = strong + possible
-        if (moving.isNotEmpty()) {
-            val names = moving.joinToString(", ") { "E" + it.trackId + (it.role?.let { r -> " " + r.name } ?: "") }
-            parts.add(words(moving.size).replaceFirstChar { it.uppercase() } + " visible enemy indicator" +
-                (if (moving.size == 1) " is" else "s are") + " moving toward you (" + names + ").")
+        val movers = moving + engaged
+        if (movers.isNotEmpty()) {
+            val names = movers.joinToString(", ") { "E" + it.trackId + (it.role?.let { r -> " " + r.name } ?: "") }
+            val what = when {
+                engaged.isEmpty() -> "moving toward you"
+                moving.isEmpty() -> "right next to you after heading toward you"
+                else -> "moving toward you or already next to you"
+            }
+            parts.add(words(movers.size).replaceFirstChar { it.uppercase() } + " visible enemy indicator" +
+                (if (movers.size == 1) " is " else "s are ") + what + " (" + names + ").")
         }
         if (lane.isNotEmpty()) {
             parts.add(lane.joinToString(" ") { it.text + "." })
         }
-        if (moving.isEmpty() && lane.isEmpty() && near.isNotEmpty()) {
+        if (moving.isEmpty() && lane.isEmpty() && engaged.isEmpty() && near.isNotEmpty()) {
             val names = near.joinToString(", ") { "E" + it.id + (it.role?.let { r -> " " + r.name } ?: "") }
             parts.add(names + (if (near.size == 1) " is" else " are") + " visible nearby but not moving toward you.")
         }
-        if (moving.isNotEmpty() || lane.isNotEmpty()) {
+        if (moving.isNotEmpty() || lane.isNotEmpty() || engaged.isNotEmpty()) {
             parts.add(
                 when {
                     alliesNear == 1 -> "One ally nearby."
@@ -106,7 +115,7 @@ class GankDetector(private val cfg: ThreatConfig) {
 
         return ThreatAssessment(
             level, headline, parts.joinToString(" "), confidence,
-            near.size, strong.size + possible.size, alliesNear, missingNear.size, score,
+            near.size, strong.size + possible.size + engaged.size, alliesNear, missingNear.size, score,
             (core + lane.map { it.trackId }).distinct()
         )
     }

@@ -71,7 +71,8 @@ class HeroIconDetector {
                     radius = c.r / frame.width,
                     recognitionConfidence = recognition.coerceIn(0f, 1f),
                     colorConfidence = cls.second,
-                    pixelCount = (PI * c.r * c.r).toInt()
+                    pixelCount = (PI * c.r * c.r).toInt(),
+                    appearance = Appearance.describe(frame, c.cx, c.cy, c.r)
                 )
             )
         }

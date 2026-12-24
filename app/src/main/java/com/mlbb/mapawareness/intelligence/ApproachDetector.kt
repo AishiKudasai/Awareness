@@ -16,7 +16,10 @@ import kotlin.math.hypot
  */
 class ApproachDetector(private val cfg: ThreatConfig) {
 
-    private class State(var level: ApproachLevel?, var sinceMs: Long, var reported: ApproachInfo?, var lastTrueMs: Long)
+    private class State(var level: ApproachLevel?, var sinceMs: Long, var reported: ApproachInfo?, var lastTrueMs: Long) {
+        var lastApproachMs = -1L
+        var lastApproachConf = 0f
+    }
 
     private val states = HashMap<Int, State>()
 
@@ -44,6 +47,23 @@ class ApproachDetector(private val cfg: ThreatConfig) {
             } else {
                 st.level = null
                 if (st.reported != null && nowMs - st.lastTrueMs > cfg.holdMs) st.reported = null
+            }
+            // remember genuine approaches, so "reached you" always rests on visible movement toward you
+            val rep = st.reported
+            if (rep != null && (rep.level == ApproachLevel.ENEMY_APPROACHING || rep.level == ApproachLevel.POSSIBLE_APPROACH)) {
+                st.lastApproachMs = nowMs
+                st.lastApproachConf = rep.confidence
+            }
+            if (cand == null && st.lastApproachMs >= 0 && nowMs - st.lastApproachMs <= cfg.engageWindowMs) {
+                val dist = hypot(player.x - t.smoothedX, player.y - t.smoothedY)
+                if (dist <= cfg.closeRadius) {
+                    val label = "E" + t.id + (t.role?.let { " " + it.name } ?: "")
+                    st.reported = ApproachInfo(
+                        t.id, t.role, ApproachLevel.ENEMY_ENGAGING, dist, 0f, null, t.movement?.compass,
+                        st.lastApproachConf * 0.8f, t.lastObserved.timestampMs,
+                        label + " is right next to you after heading toward you"
+                    )
+                }
             }
             st.reported?.let { out.add(it) }
         }

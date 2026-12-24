@@ -1,5 +1,6 @@
 package com.mlbb.mapawareness.tracking
 
+import com.mlbb.mapawareness.vision.Appearance
 import com.mlbb.mapawareness.vision.Detection
 import kotlin.math.hypot
 import kotlin.math.min
@@ -28,6 +29,8 @@ internal class MutableTrack(
     /** Time-decayed counts of where this indicator was seen: EXP, GOLD, MID, JUNGLE. */
     val laneCounts = FloatArray(4)
     val motion = MotionFilter()
+    /** Learned look of this hero, so heroes can be told apart and a ring-less icon recognised. */
+    var appearance: FloatArray? = null
     val history = ObservationHistory(config.historyRetentionMs, config.historyMaxPoints)
 
     fun observe(d: Detection, now: Long, config: TrackingConfig) {
@@ -38,6 +41,11 @@ internal class MutableTrack(
         lastObserved = o
         lastSeenMs = now
         motion.update(now, d.x, d.y, config.measurementSigma, config.accelSigma)
+        val look = d.appearance
+        if (look != null) {
+            val mine = appearance
+            if (mine == null) appearance = look.copyOf() else Appearance.blend(mine, look, config.appearanceBlend)
+        }
         smoothedX = motion.x
         smoothedY = motion.y
         classificationConfidence =
@@ -96,10 +104,15 @@ internal object TrackAssociator {
             val penalty = if (t.visibility == Visibility.UNOBSERVED) 0.02f else 0f
             for (j in dets.indices) {
                 if (!compatible(t, dets[j])) continue
+                // a clearly different portrait is a different hero, whatever the map distance
+                val mine = t.appearance
+                val theirs = dets[j].appearance
+                val look = if (mine != null && theirs != null) Appearance.distance(mine, theirs) else null
+                if (look != null && look > cfg.appearanceReject) continue
                 val dist = hypot(dets[j].x - last.x, dets[j].y - last.y)
                 // prefer a same-class match when two are possible
                 val classPenalty = if (t.type != dets[j].type) 0.03f else 0f
-                if (dist <= gate) candidates.add(Candidate(i, j, dist + penalty + classPenalty))
+                if (dist <= gate) candidates.add(Candidate(i, j, dist + penalty + classPenalty + (look ?: 0f) * cfg.appearanceWeight))
             }
         }
         candidates.sortBy { it.cost }

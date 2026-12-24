@@ -286,4 +286,45 @@ object VisionSelfTest {
         }
         return fails
     }
+
+    private fun checkReal(name: String, pixels: IntArray, w: Int, h: Int, truth: List<Triple<Float, Float, IndicatorType>>): List<String> {
+        val fails = ArrayList<String>()
+        if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add(name + " not recognised as a minimap")
+        for (s in floatArrayOf(0f, 0.5f, 1f)) {
+            val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
+            val all = a.enemies + a.allies + a.self + a.unclassified
+            for (d in all) {
+                if (truth.none { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.05 }) {
+                    fails.add(name + " s=" + s + " false detection at " + d.x + "," + d.y + " type " + d.type)
+                }
+            }
+            if (s >= 0.5f) {
+                for ((x, y, type) in truth) {
+                    val list = when (type) {
+                        IndicatorType.ENEMY -> a.enemies
+                        IndicatorType.ALLY -> a.allies
+                        IndicatorType.SELF -> a.self
+                        IndicatorType.UNKNOWN -> a.unclassified
+                    }
+                    if (!near(list, x, y, 0.05f)) fails.add(name + " s=" + s + " missing " + type + " near " + x + "," + y)
+                }
+            }
+        }
+        return fails
+    }
+
+    /** Real frame, you are dead: only the enemy that killed you is on the map. */
+    fun runReal06(p: IntArray, w: Int, h: Int) =
+        checkReal("real06(death)", p, w, h, listOf(Triple(0.503f, 0.485f, IndicatorType.ENEMY)))
+
+    /**
+     * Real frame right after your kill: YOUR icon has lost its coloured ring (dark outline, tiny status
+     * marks). It must still be found as a hero icon, and must NOT be claimed as an enemy or an ally.
+     */
+    fun runReal07(p: IntArray, w: Int, h: Int) =
+        checkReal("real07(kill)", p, w, h, listOf(Triple(0.274f, 0.562f, IndicatorType.UNKNOWN)))
+
+    /** Real frame, an enemy right next to you (overlapping icons, you at full health with a green ring). */
+    fun runReal08(p: IntArray, w: Int, h: Int) =
+        checkReal("real08(near)", p, w, h, listOf(Triple(0.403f, 0.450f, IndicatorType.SELF), Triple(0.479f, 0.503f, IndicatorType.ENEMY)))
 }

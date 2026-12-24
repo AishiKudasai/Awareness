@@ -155,6 +155,7 @@ class RadarView(context: Context) : View(context) {
         if (ap == null) return ""
         return when (ap.level) {
             ApproachLevel.TOWARD_YOUR_LANE -> " \u2192LANE"
+            ApproachLevel.ENEMY_ENGAGING -> " CLOSE"
             else -> " \u2192YOU" + (ap.secondsToReach?.let { " " + Math.round(it) + "s" } ?: "")
         }
     }
@@ -275,7 +276,7 @@ class RadarView(context: Context) : View(context) {
             val pf = th?.player
             if (th != null && pf != null) {
                 for (ap in th.approaches) {
-                    if (ap.level == ApproachLevel.TOWARD_YOUR_LANE) continue
+                    if (ap.level != ApproachLevel.ENEMY_APPROACHING && ap.level != ApproachLevel.POSSIBLE_APPROACH) continue
                     val sh = shown[ap.trackId] ?: continue
                     approachPaint.alpha = (90 + 150 * ap.confidence).toInt().coerceIn(0, 255)
                     canvas.drawLine(left + sh.x * mapW, sh.y * mapH, left + pf.x * mapW, pf.y * mapH, approachPaint)

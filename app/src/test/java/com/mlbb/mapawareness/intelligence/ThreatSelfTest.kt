@@ -175,6 +175,29 @@ object ThreatSelfTest {
             for (k in 0..34) sim.step(listOf(stop), player = PLAYER)
             check(sim.report!!.approaches.isEmpty(), "c10 approach should clear after the enemy stands still")
         }
+        // 11. An enemy charges you, then stands right beside you: ENGAGING (MEDIUM) for a few seconds, then back to NEARBY.
+        run {
+            val sim = Sim()
+            val start = 0.55f to 0.45f
+            for (k in 0..42) sim.step(listOf(towards(start, PLAYER, 0.06f, k * 0.1f)), player = PLAYER)
+            val stop = towards(start, PLAYER, 0.06f, 4.2f)
+            for (k in 0..29) sim.step(listOf(stop), player = PLAYER)
+            val r = sim.report!!
+            check(r.assessment.headline == "ENEMY ENGAGING" && r.assessment.level == ThreatLevel.MEDIUM, "c11 at +3 s: " + r.assessment.headline + " " + r.assessment.level)
+            check(r.approaches.any { it.level == ApproachLevel.ENEMY_ENGAGING }, "c11 expected an engaging entry")
+            for (k in 0..49) sim.step(listOf(stop), player = PLAYER)
+            val r2 = sim.report!!
+            check(r2.assessment.headline == "ENEMY NEARBY" && r2.assessment.level == ThreatLevel.LOW, "c11 at +8 s: " + r2.assessment.headline + " " + r2.assessment.level)
+        }
+
+        // 12. An enemy that was simply standing close to you the whole time is never "engaging" (distance alone).
+        run {
+            val sim = Sim()
+            for (k in 0..79) sim.step(listOf(0.36f to 0.66f), player = PLAYER)
+            check(sim.report!!.approaches.isEmpty() && sim.report!!.assessment.headline == "ENEMY NEARBY" && sim.report!!.assessment.level == ThreatLevel.LOW,
+                "c12 " + sim.report!!.assessment.headline)
+            check(sim.events.isEmpty(), "c12 raised events for a standing enemy")
+        }
         return fails
     }
 }

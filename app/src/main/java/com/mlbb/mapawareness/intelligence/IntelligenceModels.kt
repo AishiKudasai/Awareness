@@ -6,7 +6,8 @@ import com.mlbb.mapawareness.tracking.Role
 
 enum class ThreatLevel { LOW, MEDIUM, HIGH }
 
-enum class ApproachLevel { ENEMY_APPROACHING, POSSIBLE_APPROACH, TOWARD_YOUR_LANE }
+/** ENEMY_ENGAGING: an enemy that was heading at you a moment ago and is now right beside you. */
+enum class ApproachLevel { ENEMY_APPROACHING, POSSIBLE_APPROACH, TOWARD_YOUR_LANE, ENEMY_ENGAGING }
 
 /** Alert categories from the spec: CRITICAL, WARNING, INFORMATION (OBJECTIVE comes with Phase 6/7). */
 enum class AlertPriority { CRITICAL, WARNING, INFORMATION }
@@ -108,6 +109,9 @@ data class ThreatConfig(
     val strongDirConfidence: Float = 0.6f,
     val laneMinSpeed: Float = 0.02f,
     val laneHorizonSec: Int = 8,
+    /** Within this distance, an enemy that approached in the last [engageWindowMs] counts as engaging. */
+    val closeRadius: Float = 0.12f,
+    val engageWindowMs: Long = 5_000,
     /** A candidate must hold this long before it is reported, and is kept this long after it stops. */
     val confirmMs: Long = 300,
     val holdMs: Long = 1000,

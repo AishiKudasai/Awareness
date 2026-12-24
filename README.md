@@ -185,3 +185,21 @@ Package `intelligence/` (pure Kotlin, 10 simulated-fight checks):
   direction is established; ETA counts down correctly; one alert for the whole approach.
 - NOT done: sound, system notifications and alert history (Phase 9); gank "intent" is never claimed;
   thresholds come from simulation, not real fights, and need tuning on real matches.
+
+## Phase 5b (found from real death / kill / enemy-nearby screenshots)
+- BUG fixed: right after a kill your own icon loses its coloured ring (dark outline, two tiny status marks).
+  The tracker merged such an unclassified icon into a nearby enemy track, so the radar drew a red enemy
+  ring and "E5 MID" on YOU (reproduced on the real pixels; see `RealSequenceSelfTest`, which also has a
+  control showing the bug returns when the new check is off).
+- Fix: heroes are now also recognised by PORTRAIT (`vision/Appearance.kt`: mean colour in a 3x3 grid inside
+  the portrait). Measured on real icons: same hero <= 0.053 apart (typically < 0.034, even partly covered
+  or without its ring: 0.018), different heroes >= 0.063 (typically > 0.076). Tracks learn their portrait;
+  an icon whose portrait is clearly different (> 0.09) is never matched to that track; close portraits are
+  preferred in ties. Your ring-less icon stays YOU, so the threat analysis keeps working.
+  Limits: tested on four distinct heroes only; two very similar portraits can still be confused; icons cut
+  by the map edge have no portrait. The portrait is NOT used to look up a hero name or role.
+- "Enemy right next to you" is no longer plain LOW when it just charged at you: an enemy that was approaching
+  in the last 5 s and is now within 0.12 of you is ENEMY ENGAGING (MEDIUM, label "CLOSE"). An enemy that
+  merely stands near you (never approached) stays LOW "ENEMY NEARBY": distance alone still never alerts.
+- "THREAT UNAVAILABLE" now says your icon is not visible (dead or covered).
+- Real frames added as tests: death (enemy only), kill (ring-less player), near (player + enemy overlapping).

@@ -98,6 +98,11 @@ data class TrackingConfig(
     val reacquireMaxDist: Float = 0.30f,
     val overlapRadius: Float = 0.07f,
     val maxTracksPerType: Int = 5,
+    /** Portrait distance above which two icons are different heroes (measured: same <= 0.053, different >= 0.063). */
+    val appearanceReject: Float = 0.09f,
+    /** How strongly a portrait difference counts against a match, on top of the map distance. */
+    val appearanceWeight: Float = 1.5f,
+    val appearanceBlend: Float = 0.15f,
     val minDirectionSamples: Int = 3,
     val minDirectionSpanMs: Long = 400,
     /** Jitter of the detected icon centre, in minimap-widths (about 2 px of a 340 px minimap). */

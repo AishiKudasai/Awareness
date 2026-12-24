@@ -420,6 +420,40 @@ object TrackingSelfTest {
             var s = m.update(frame(3500))
             check(s.tracks.firstOrNull()?.let { ArrowPolicy.shouldShow(it) } == false, "t30 lost enemy must have no arrow")
         }
+        // 31. A ring-less icon with a DIFFERENT portrait must not be absorbed by a nearby enemy track.
+        run {
+            val lookEnemy = FloatArray(27) { (it * 37 % 100) / 100f }
+            val lookPlayer = FloatArray(27) { ((it * 53 + 17) % 100) / 100f }
+            check(com.mlbb.mapawareness.vision.Appearance.distance(lookEnemy, lookPlayer) > 0.2f, "t31 test portraits too similar")
+            fun d(type: IndicatorType, x: Float, y: Float, look: FloatArray) = Detection(type, x, y, 0.04f, 0.9f, 0.9f, 100, look)
+            val m = TrackingManager()
+            for (k in 0..4) m.update(frame(1000L + 100L * k, listOf(d(IndicatorType.ENEMY, 0.30f, 0.50f, lookEnemy))))
+            var s = m.update(null)
+            // the enemy is gone; only the player's ring-less icon (UNKNOWN class, other portrait) is there
+            for (k in 5..14) s = m.update(frame(1000L + 100L * k, unclassified = listOf(d(IndicatorType.UNKNOWN, 0.31f, 0.50f, lookPlayer))))
+            val enemy = s.of(IndicatorType.ENEMY).firstOrNull()
+            check(enemy != null && enemy.visibility != Visibility.VISIBLE, "t31 enemy track was taken over by another hero's icon")
+            check(enemy != null && Math.abs(enemy.lastObserved.x - 0.30f) < 0.001f && enemy.observationCount == 5, "t31 enemy history polluted: " + enemy?.observationCount)
+            check(s.visible(IndicatorType.UNKNOWN).size == 1, "t31 the ring-less icon should be its own track")
+        }
+
+        // 32. Your own icon loses its ring: the same portrait keeps your SELF track, even with an enemy closer.
+        run {
+            val lookEnemy = FloatArray(27) { (it * 37 % 100) / 100f }
+            val lookPlayer = FloatArray(27) { ((it * 53 + 17) % 100) / 100f }
+            fun d(type: IndicatorType, x: Float, y: Float, look: FloatArray) = Detection(type, x, y, 0.04f, 0.9f, 0.9f, 100, look)
+            fun self(t: Long, x: Float, y: Float) = FrameAnalysis(t, 344, 336, emptyList(), emptyList(), emptyList(), 1f, emptyList(), listOf(d(IndicatorType.SELF, x, y, lookPlayer)))
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..4) s = m.update(FrameAnalysis(1000L + 100L * k, 344, 336, listOf(d(IndicatorType.ENEMY, 0.325f, 0.51f, lookEnemy)), emptyList(), emptyList(), 1f, emptyList(),
+                listOf(d(IndicatorType.SELF, 0.30f, 0.50f, lookPlayer))))
+            val selfId = s.of(IndicatorType.SELF).first().id
+            // enemy out of sight, your ring gone: only an UNKNOWN icon with YOUR portrait, nearer to the enemy's last spot
+            for (k in 5..14) s = m.update(frame(1000L + 100L * k, unclassified = listOf(d(IndicatorType.UNKNOWN, 0.33f, 0.51f, lookPlayer))))
+            val me = s.of(IndicatorType.SELF).firstOrNull()
+            check(me != null && me.id == selfId && me.visibility == Visibility.VISIBLE, "t32 player track lost when the ring vanished")
+            check(s.of(IndicatorType.ENEMY).none { it.visibility == Visibility.VISIBLE }, "t32 an enemy was shown at the player's icon")
+        }
         return fails
     }
 }
