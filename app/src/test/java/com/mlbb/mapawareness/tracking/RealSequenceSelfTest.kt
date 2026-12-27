@@ -76,6 +76,36 @@ object RealSequenceSelfTest {
         return fails
     }
 
+    /**
+     * A crowded Turtle fight (real frames 02:48 and 03:16, same blonde portrait on many heroes) tracked for
+     * about 9 s: the enemy team must never exceed five tracks, ids must stay stable, nobody in the crowd gets
+     * a role (everyone stands in the same place), at most one hero is called JUNGLE, and the lone enemy
+     * near the mid lane is the only one that may get a role.
+     */
+    fun runFight(a: Img, b: Img): List<String> {
+        val fails = ArrayList<String>()
+        val r = Run()
+        var maxEnemies = 0
+        var maxId = 0
+        for (round in 0..2) {
+            r.feed(if (round % 2 == 0) a else b, 30)
+            val s = r.snap!!
+            maxEnemies = Math.max(maxEnemies, s.of(IndicatorType.ENEMY).size)
+            maxId = Math.max(maxId, s.tracks.maxOfOrNull { it.id } ?: 0)
+        }
+        val s = r.snap!!
+        if (maxEnemies > 5) fails.add("fight: more than five enemy tracks (" + maxEnemies + ")")
+        if (maxId > 8) fails.add("fight: track ids churned up to " + maxId)
+        val enemies = s.of(IndicatorType.ENEMY)
+        if (enemies.count { it.visibility == Visibility.VISIBLE } < 4) fails.add("fight: expected at least 4 enemies visible, got " + enemies.count { it.visibility == Visibility.VISIBLE })
+        if (enemies.count { it.role == Role.JUNGLE } > 1) fails.add("fight: several heroes called JUNGLE")
+        val crowd = enemies.filter { it.lastObserved.x > 0.45f }
+        if (crowd.any { it.role != null }) fails.add("fight: crowd heroes got roles " + crowd.map { it.role })
+        val loner = enemies.firstOrNull { it.lastObserved.x < 0.4f }
+        if (loner == null || loner.role != Role.MID) fails.add("fight: the lone enemy on the mid lane should be MID, got " + loner?.role)
+        return fails
+    }
+
     /** Control: with the portrait check switched off the bug does happen (proves the test is meaningful). */
     fun controlBugReproducesWithoutPortraitCheck(death: Img, kill: Img): Boolean {
         val r = Run(TrackingConfig(appearanceReject = 10f, appearanceWeight = 0f))

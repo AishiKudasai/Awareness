@@ -287,14 +287,20 @@ object VisionSelfTest {
         return fails
     }
 
-    private fun checkReal(name: String, pixels: IntArray, w: Int, h: Int, truth: List<Triple<Float, Float, IndicatorType>>): List<String> {
+    private fun checkReal(
+        name: String, pixels: IntArray, w: Int, h: Int,
+        truth: List<Triple<Float, Float, IndicatorType>>,
+        tolerated: List<Pair<Float, Float>> = emptyList()
+    ): List<String> {
         val fails = ArrayList<String>()
         if (!MinimapRegionDetector.looksUsable(PixelFrame(w, h, pixels))) fails.add(name + " not recognised as a minimap")
         for (s in floatArrayOf(0f, 0.5f, 1f)) {
             val a = MinimapProcessor().process(PixelFrame(w, h, pixels), MinimapCalibration(sensitivity = s), 0L)
             val all = a.enemies + a.allies + a.self + a.unclassified
             for (d in all) {
-                if (truth.none { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.05 }) {
+                val ok = truth.any { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.05 } ||
+                    tolerated.any { Math.hypot((it.first - d.x).toDouble(), (it.second - d.y).toDouble()) <= 0.05 }
+                if (!ok) {
                     fails.add(name + " s=" + s + " false detection at " + d.x + "," + d.y + " type " + d.type)
                 }
             }
@@ -327,4 +333,36 @@ object VisionSelfTest {
     /** Real frame, an enemy right next to you (overlapping icons, you at full health with a green ring). */
     fun runReal08(p: IntArray, w: Int, h: Int) =
         checkReal("real08(near)", p, w, h, listOf(Triple(0.403f, 0.450f, IndicatorType.SELF), Triple(0.479f, 0.503f, IndicatorType.ENEMY)))
+
+    /** Real frame 00:52: only you (green ring) are on the map. */
+    fun runReal09(p: IntArray, w: Int, h: Int) =
+        checkReal("real09(0:52)", p, w, h, listOf(Triple(0.415f, 0.462f, IndicatorType.SELF)))
+
+    /**
+     * Real frame 02:48, a crowded fight at the Turtle: four enemies packed together, an enemy near the blue base
+     * and a visible ally; the other allies are mostly covered. (0.756,0.691) is a covered icon that may or may
+     * not be found: it must never be claimed as an enemy, but is tolerated.
+     */
+    fun runReal10(p: IntArray, w: Int, h: Int) =
+        checkReal(
+            "real10(2:48 fight)", p, w, h,
+            listOf(
+                Triple(0.303f, 0.709f, IndicatorType.ENEMY), Triple(0.574f, 0.632f, IndicatorType.ENEMY),
+                Triple(0.574f, 0.738f, IndicatorType.ENEMY), Triple(0.697f, 0.774f, IndicatorType.ENEMY),
+                Triple(0.668f, 0.621f, IndicatorType.ENEMY), Triple(0.726f, 0.562f, IndicatorType.ALLY)
+            ),
+            listOf(0.756f to 0.691f)
+        )
+
+    /** Real frame 03:16, the same fight a little later. */
+    fun runReal11(p: IntArray, w: Int, h: Int) =
+        checkReal(
+            "real11(3:16 fight)", p, w, h,
+            listOf(
+                Triple(0.268f, 0.721f, IndicatorType.ENEMY), Triple(0.574f, 0.632f, IndicatorType.ENEMY),
+                Triple(0.574f, 0.744f, IndicatorType.ENEMY), Triple(0.697f, 0.774f, IndicatorType.ENEMY),
+                Triple(0.674f, 0.621f, IndicatorType.ENEMY), Triple(0.732f, 0.562f, IndicatorType.ALLY)
+            ),
+            listOf(0.756f to 0.691f)
+        )
 }

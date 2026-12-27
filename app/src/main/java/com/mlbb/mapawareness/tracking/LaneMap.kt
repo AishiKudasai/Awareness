@@ -35,37 +35,56 @@ object LaneMap {
     }
 }
 
-/**
- * Guesses a role from the share of time an indicator was seen in each region (bases ignored):
- * one region >= 60% gives that role, three or more regions with >= 15% each gives ROAM,
- * otherwise unknown. Needs enough observations first.
- */
+/** Region helper for the lane counters (0 EXP, 1 GOLD, 2 MID, 3 JUNGLE; bases are not counted). */
 object RoleEstimator {
-    /** counts index: 0 EXP, 1 GOLD, 2 MID, 3 JUNGLE. Returns role and confidence (the share). */
-    fun estimate(counts: FloatArray, minTotal: Float = 8f): Pair<Role?, Float> {
-        val total = counts.sum()
-        if (total < minTotal) return Pair(null, 0f)
-        var best = 0
-        for (i in 1 until counts.size) if (counts[i] > counts[best]) best = i
-        val share = counts[best] / total
-        if (share >= 0.6f) {
-            val role = when (best) {
-                0 -> Role.EXP
-                1 -> Role.GOLD
-                2 -> Role.MID
-                else -> Role.JUNGLE
-            }
-            return Pair(role, share)
-        }
-        val spread = counts.count { it / total >= 0.15f }
-        return if (spread >= 3) Pair(Role.ROAM, 1f - share) else Pair(null, 0f)
-    }
-
     fun index(region: Region): Int = when (region) {
         Region.EXP -> 0
         Region.GOLD -> 1
         Region.MID -> 2
         Region.JUNGLE -> 3
         else -> -1
+    }
+}
+
+/**
+ * Assigns roles to the enemy team AS A WHOLE, because a team has one of each: at most one GOLD, MID, EXP,
+ * JUNGLE and ROAM. Per hero, a lane or jungle role needs clearly more than half (55%) of its (crowd-free) sightings there and
+ * about 3 s of sightings; ROAM needs sightings spread over three or more areas. Candidates are taken from the
+ * strongest down, and a hero that loses a contested role gets no role instead of a wrong one. A contested
+ * assignment gets a lower confidence (shown as "?").
+ */
+object RoleAssigner {
+    class Result(val role: Role, val confidence: Float)
+
+    private val ROLES = arrayOf(Role.EXP, Role.GOLD, Role.MID, Role.JUNGLE)
+    private class Cand(val id: Int, val role: Role, val score: Float, val total: Float)
+
+    fun assign(counts: Map<Int, FloatArray>, minTotal: Float = 30f): Map<Int, Result> {
+        val cands = ArrayList<Cand>()
+        for ((id, c) in counts) {
+            val total = c.sum()
+            if (total < minTotal) continue
+            var best = 0f
+            var spread = 0
+            for (i in 0..3) {
+                val share = c[i] / total
+                if (share > best) best = share
+                if (share >= 0.15f) spread++
+                if (share >= 0.55f) cands.add(Cand(id, ROLES[i], share, total))
+            }
+            if (spread >= 3 && best < 0.55f) cands.add(Cand(id, Role.ROAM, 1f - best, total))
+        }
+        cands.sortWith(compareByDescending<Cand> { it.score }.thenByDescending { it.total })
+        val takenRoles = HashSet<Role>()
+        val doneIds = HashSet<Int>()
+        val out = HashMap<Int, Result>()
+        for (c in cands) {
+            if (c.role in takenRoles || c.id in doneIds) continue
+            takenRoles.add(c.role)
+            doneIds.add(c.id)
+            val contested = cands.any { it.role == c.role && it.id != c.id && it.score >= c.score - 0.15f }
+            out[c.id] = Result(c.role, if (contested) c.score * 0.75f else c.score)
+        }
+        return out
     }
 }

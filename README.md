@@ -203,3 +203,25 @@ Package `intelligence/` (pure Kotlin, 10 simulated-fight checks):
   merely stands near you (never approached) stays LOW "ENEMY NEARBY": distance alone still never alerts.
 - "THREAT UNAVAILABLE" now says your icon is not visible (dead or covered).
 - Real frames added as tests: death (enemy only), kill (ring-less player), near (player + enemy overlapping).
+
+## Phase 5c (crowded fights, dashes, "everyone is JGL")
+Reported from real frames of a Turtle fight (5 enemies + allies stacked, same portrait on many heroes):
+- Dashes/blinks: the "same indicator" gate allowed only ~0.05 of the map per frame, so a dash looked like a new
+  hero (ring vanished, then re-confirmed after a few frames). The gate is now 0.10 + 0.35 x dt (about 0.13 in
+  one 100 ms frame). Nearest-first matching, class and portrait checks keep close heroes apart. A longer
+  jump (e.g. 0.14 in one frame) is still treated as a new hero.
+- Ring lag: the ring is drawn at the latest OBSERVED position with a 40 ms ease. Before it used the motion
+  filter's position, which is tuned for a clean arrow and lags exactly when a hero accelerates. The filter
+  still drives the arrow direction. Remaining latency is capture + analysis (about 30-60 ms) + the
+  analysis interval; set it to 50 ms in the calibration screen for the least delay (more battery).
+- Roles: assigned to the enemy team AS A WHOLE (at most one GOLD/MID/EXP/JUNGLE/ROAM; a hero that loses a
+  contested role gets none; a contested role shows "?"). A lane/jungle role needs >55% of ~3 s of crowd-free
+  sightings; sightings in the jungle or mid area with 3+ icons within 0.2 (fights, objectives) are ignored,
+  lane sightings always count; memory is about 2 minutes.
+- Team size: never more than five enemy tracks (and one YOU), also when icons first seen without a team
+  colour are later recognised as enemies; the least valuable tracks (out of sight longest) go first.
+- Radar: with more than four indicators on the map, labels shrink to "E16" (role colour still shows the
+  role) and ally labels are hidden, so a fight does not bury the minimap in text.
+- Verified on real frames: 00:52 (you alone), 02:48 and 03:16 (crowded fights: 5 enemies + an ally found, no
+  false detections); a 9 s crowd sequence keeps ids stable and gives roles only to the lone enemy.
+- Not verified: how this feels on the phone. Allies covered by other icons in a fight are still not seen.

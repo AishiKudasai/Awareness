@@ -17,4 +17,10 @@ class RealSequenceTest {
         val f = RealSequenceSelfTest.run(load("real_minimap_06_death.png"), load("real_minimap_08_near.png"), load("real_minimap_07_kill.png"))
         assertTrue(f.joinToString("; "), f.isEmpty())
     }
+
+    @Test
+    fun crowdedFightKeepsIdsStableAndRolesSane() {
+        val f = RealSequenceSelfTest.runFight(load("real_minimap_10_0248_fight.png"), load("real_minimap_11_0316_fight.png"))
+        assertTrue(f.joinToString("; "), f.isEmpty())
+    }
 }

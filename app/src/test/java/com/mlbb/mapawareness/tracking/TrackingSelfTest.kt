@@ -277,26 +277,33 @@ object TrackingSelfTest {
             check(reg(0.05f, 0.50f, true) == Region.GOLD && reg(0.50f, 0.95f, true) == Region.EXP, "t21 swap sides")
         }
 
-        // 22. Role from where an enemy is seen: stays in the gold lane => GOLD, with a confidence.
+        // 22. Role from where an enemy is seen: stays in the gold lane for 4 s => GOLD (needs ~3 s first).
         run {
             val m = TrackingManager()
             var s = m.update(null)
-            for (k in 0..11) s = m.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.95f))))
+            for (k in 0..39) s = m.update(frame(1000L + 100L * k, listOf(enemy(0.50f, 0.95f))))
             val t = s.tracks.firstOrNull()
             check(t != null && t.role == Role.GOLD && t.region == Region.GOLD, "t22 role " + t?.role + " region " + t?.region)
             check(t != null && (t.roleConfidence ?: 0f) >= 0.9f, "t22 role confidence " + t?.roleConfidence)
             val m2 = TrackingManager()
             var s2 = m2.update(null)
-            for (k in 0..3) s2 = m2.update(frame(1000L + 200L * k, listOf(enemy(0.50f, 0.95f))))
+            for (k in 0..14) s2 = m2.update(frame(1000L + 100L * k, listOf(enemy(0.50f, 0.95f))))
             check(s2.tracks.firstOrNull()?.role == null, "t22 role should wait for enough observations")
         }
 
-        // 23. Role estimator rules.
+        // 23. The enemy team is assigned roles AS A WHOLE: one of each, contested roles are flagged.
         run {
-            check(RoleEstimator.estimate(floatArrayOf(10f, 0f, 1f, 0f)).first == Role.EXP, "t23 exp")
-            check(RoleEstimator.estimate(floatArrayOf(4f, 4f, 4f, 4f)).first == Role.ROAM, "t23 roam")
-            check(RoleEstimator.estimate(floatArrayOf(1f, 1f, 1f, 1f)).first == null, "t23 too few observations")
-            check(RoleEstimator.estimate(floatArrayOf(5f, 5f, 0f, 0f)).first == null, "t23 two regions is not enough for roam")
+            fun c(vararg v: Float) = floatArrayOf(*v)
+            val one = RoleAssigner.assign(mapOf(1 to c(40f, 0f, 2f, 0f)))
+            check(one[1]?.role == Role.EXP, "t23 exp")
+            val two = RoleAssigner.assign(mapOf(1 to c(0f, 0f, 0f, 40f), 2 to c(0f, 0f, 0f, 34f)))
+            check(two[1]?.role == Role.JUNGLE && two[2] == null, "t23 only ONE jungler: " + two.mapValues { it.value.role })
+            check((two[1]?.confidence ?: 1f) < 0.8f, "t23 a contested role must be flagged: " + two[1]?.confidence)
+            val team = RoleAssigner.assign(mapOf(1 to c(40f, 0f, 0f, 0f), 2 to c(0f, 40f, 0f, 0f), 3 to c(0f, 0f, 40f, 0f), 4 to c(0f, 0f, 0f, 40f), 5 to c(10f, 10f, 10f, 10f)))
+            check(team.size == 5 && team.values.map { it.role }.toSet().size == 5, "t23 a full team gets five different roles: " + team.mapValues { it.value.role })
+            check(team[5]?.role == Role.ROAM, "t23 spread out => ROAM")
+            check(RoleAssigner.assign(mapOf(1 to c(1f, 1f, 1f, 1f))).isEmpty(), "t23 too few observations")
+            check(RoleAssigner.assign(mapOf(1 to c(20f, 20f, 0f, 0f))).let { it[1]?.role == Role.EXP || it[1]?.role == Role.GOLD }.not(), "t23 two regions of 50% should not both pass as a clear role")
         }
 
         // 24. Unobserved allies and unclassified icons are forgotten after seconds, enemies are kept.
@@ -453,6 +460,49 @@ object TrackingSelfTest {
             val me = s.of(IndicatorType.SELF).firstOrNull()
             check(me != null && me.id == selfId && me.visibility == Visibility.VISIBLE, "t32 player track lost when the ring vanished")
             check(s.of(IndicatorType.ENEMY).none { it.visibility == Visibility.VISIBLE }, "t32 an enemy was shown at the player's icon")
+        }
+        // 33. A dash or blink (about 0.1 of the map in one frame) is the SAME hero, not a new one.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            for (k in 0..9) s = m.update(frame(1000L + 100L * k, listOf(enemy(0.50f, 0.50f))))
+            val id = s.tracks[0].id
+            for (k in 10..19) s = m.update(frame(1000L + 100L * k, listOf(enemy(0.60f, 0.50f))))
+            check(s.of(IndicatorType.ENEMY).size == 1 && s.tracks[0].id == id && s.tracks[0].visibility == Visibility.VISIBLE,
+                "t33 a dash created a new hero: " + s.tracks.map { it.id })
+            // two heroes 0.1 apart that both move keep their own ids
+            val m2 = TrackingManager()
+            var s2 = m2.update(null)
+            for (k in 0..14) s2 = m2.update(frame(1000L + 100L * k, listOf(enemy(0.40f + 0.01f * k, 0.50f), enemy(0.55f - 0.01f * k, 0.60f))))
+            check(s2.tracks.size == 2 && s2.tracks.map { it.id }.toSet() == setOf(1, 2), "t33 close heroes swapped/split: " + s2.tracks.map { it.id })
+        }
+
+        // 34. Team size: never more than five enemy tracks, even when icons first seen without a colour become enemies.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            val spots = (0..6).map { 0.08f + 0.13f * it to 0.30f }
+            for (k in 0..4) s = m.update(frame(1000L + 100L * k, unclassified = spots.map { det(IndicatorType.UNKNOWN, it.first, it.second) }))
+            for (k in 5..14) s = m.update(frame(1000L + 100L * k, enemies = spots.map { enemy(it.first, it.second) }))
+            check(s.of(IndicatorType.ENEMY).size <= 5, "t34 more than five enemies: " + s.of(IndicatorType.ENEMY).size)
+        }
+
+        // 35. In a crowd (three or more icons close together) sightings do not count toward the role guess.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            val crowd = listOf(0.60f to 0.60f, 0.64f to 0.62f, 0.58f to 0.64f, 0.63f to 0.58f)
+            for (k in 0..59) s = m.update(frame(1000L + 100L * k, crowd.map { enemy(it.first, it.second) }))
+            check(s.tracks.all { it.role == null }, "t35 roles were guessed from a fight: " + s.tracks.map { it.role })
+        }
+        // 36. A 2v2 in the gold lane is NOT a crowd for role purposes: lane sightings keep counting.
+        run {
+            val m = TrackingManager()
+            var s = m.update(null)
+            val enemies = listOf(0.50f to 0.95f, 0.60f to 0.93f)
+            val allies = listOf(0.52f to 0.94f, 0.56f to 0.95f)
+            for (k in 0..59) s = m.update(frame(1000L + 100L * k, enemies.map { enemy(it.first, it.second) }, allies.map { ally(it.first, it.second) }))
+            check(s.of(IndicatorType.ENEMY).any { it.role == Role.GOLD }, "t36 laning enemies should get GOLD: " + s.of(IndicatorType.ENEMY).map { it.role })
         }
         return fails
     }

@@ -51,15 +51,23 @@ internal class MutableTrack(
         classificationConfidence =
             if (observationCount == 0) d.colorConfidence
             else 0.7f * classificationConfidence + 0.3f * d.colorConfidence
-        val idx = RoleEstimator.index(LaneMap.regionAt(d.x, d.y, config.swapLaneSides))
-        for (k in laneCounts.indices) laneCounts[k] *= 0.995f
-        if (idx >= 0) laneCounts[idx] += 1f
         observationCount++
         consecutiveHits++
         if (!confirmed && consecutiveHits >= config.confirmHits) confirmed = true
         visibility = Visibility.VISIBLE
         possiblyOccluded = false
         if (wasUnobserved) reacquired = true
+    }
+
+    /**
+     * Remembers where this indicator was seen (for the role guess). Called only when it is NOT in a
+     * crowd: in a fight or at an objective everybody stands in the same place, which says nothing about role.
+     * Long memory (about 2 minutes at 10 analyses/s) so the laning phase keeps counting.
+     */
+    fun recordLane(x: Float, y: Float, config: TrackingConfig) {
+        val idx = RoleEstimator.index(LaneMap.regionAt(x, y, config.swapLaneSides))
+        for (k in laneCounts.indices) laneCounts[k] *= 0.9995f
+        if (idx >= 0) laneCounts[idx] += 1f
     }
 
     fun markMissed(now: Long, currentDetections: List<Detection>, config: TrackingConfig) {

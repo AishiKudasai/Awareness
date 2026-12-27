@@ -39,8 +39,8 @@ import kotlin.math.sin
  *    time since it was seen. Allies, the player and unclassified icons leave no ghosts.
  *  - Yellow arrows are movement ESTIMATES from past observations (length shows speed, fades with
  *    uncertainty, hidden when the direction cannot be told from jitter). Labels are drawn last.
- *  - Rings and arrows ease toward the latest filtered position every display frame, so motion looks
- *    smooth between analyses. Easing only blends real observations; nothing is extrapolated.
+ *  - Rings and arrows ease toward the latest OBSERVED position every display frame (about 40 ms), so motion
+ *    looks smooth between analyses without lagging behind dashes. Easing only blends real observations; nothing is extrapolated.
  */
 class RadarView(context: Context) : View(context) {
 
@@ -227,7 +227,7 @@ class RadarView(context: Context) : View(context) {
             val nowNs = System.nanoTime()
             val dtMs = if (lastFrameNs == 0L) 16f else min(100f, (nowNs - lastFrameNs) / 1_000_000f)
             lastFrameNs = nowNs
-            val f = Ease.factor(dtMs, 70f)
+            val f = Ease.factor(dtMs, 40f)
             var animating = false
             val liveIds = HashSet<Int>()
             for (t in tracks) {
@@ -235,12 +235,13 @@ class RadarView(context: Context) : View(context) {
                 liveIds.add(t.id)
                 var sh = shown[t.id]
                 if (sh == null) {
-                    sh = Shown(t.smoothedX, t.smoothedY, 0f, false)
+                    sh = Shown(t.lastObserved.x, t.lastObserved.y, 0f, false)
                     shown[t.id] = sh
                 } else {
-                    sh.x += (t.smoothedX - sh.x) * f
-                    sh.y += (t.smoothedY - sh.y) * f
-                    if (hypot(t.smoothedX - sh.x, t.smoothedY - sh.y) > 0.0008f) animating = true
+                    // the OBSERVED position: the motion filter's position lags behind a dash or blink
+                    sh.x += (t.lastObserved.x - sh.x) * f
+                    sh.y += (t.lastObserved.y - sh.y) * f
+                    if (hypot(t.lastObserved.x - sh.x, t.lastObserved.y - sh.y) > 0.0008f) animating = true
                 }
                 val mv = t.movement
                 val ang = mv?.angleDeg
@@ -286,12 +287,14 @@ class RadarView(context: Context) : View(context) {
             for (t in tracks) if (t.type == IndicatorType.ENEMY) drawTrail(canvas, t, left, mapW, mapH, shown[t.id])
             // 3) labels last, on a dark backing, nudged so they do not overlap
             val placed = ArrayList<RectF>()
+            // in a fight many labels would cover the map: then show only "E16" (role colour still tells the role)
+            val compact = tracks.count { it.visibility == Visibility.VISIBLE || it.type == IndicatorType.ENEMY } > 4
             for (t in tracks) {
                 val sh = shown[t.id]
                 val x = if (t.visibility == Visibility.VISIBLE && sh != null) sh.x else t.lastObserved.x
                 val y = if (t.visibility == Visibility.VISIBLE && sh != null) sh.y else t.lastObserved.y
                 if (t.visibility != Visibility.VISIBLE && t.type != IndicatorType.ENEMY) continue
-                drawLabel(canvas, t, left + x * mapW, y * mapH, ringR, mapW, mapH, left, placed, approachById[t.id])
+                drawLabel(canvas, t, left + x * mapW, y * mapH, ringR, mapW, mapH, left, placed, approachById[t.id], compact)
             }
             if (animating) postInvalidateOnAnimation()
         } else {
@@ -424,16 +427,21 @@ class RadarView(context: Context) : View(context) {
 
     private fun drawLabel(
         c: Canvas, t: TrackSnapshot, cx: Float, cy: Float, r: Float,
-        mapW: Float, mapH: Float, mapLeft: Float, placed: MutableList<RectF>, ap: ApproachInfo?
+        mapW: Float, mapH: Float, mapLeft: Float, placed: MutableList<RectF>, ap: ApproachInfo?, compact: Boolean
     ) {
         val label = when (t.type) {
             IndicatorType.ENEMY ->
-                "E" + t.id + roleSuffix(t) + directionGlyph(t) +
-                    (if (t.visibility == Visibility.VISIBLE) approachSuffix(ap) else " " + (t.unobservedForMs / 1000) + "s")
-            IndicatorType.ALLY -> "A" + t.id
+                if (compact) {
+                    "E" + t.id + (if (t.visibility == Visibility.VISIBLE) "" else " " + (t.unobservedForMs / 1000) + "s")
+                } else {
+                    "E" + t.id + roleSuffix(t) + directionGlyph(t) +
+                        (if (t.visibility == Visibility.VISIBLE) approachSuffix(ap) else " " + (t.unobservedForMs / 1000) + "s")
+                }
+            IndicatorType.ALLY -> if (compact) "" else "A" + t.id
             IndicatorType.SELF -> "YOU"
             IndicatorType.UNKNOWN -> "H?"
         }
+        if (label.isEmpty()) return
         val color = when (t.type) {
             IndicatorType.ENEMY -> roleColor(t.role)
             IndicatorType.ALLY -> Color.parseColor("#85B8FF")

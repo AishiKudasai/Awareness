@@ -63,6 +63,12 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
             val t = existing[i]
             t.observe(dets[d], now, config)
             if (t.type == IndicatorType.UNKNOWN && dets[d].type != IndicatorType.UNKNOWN) t.type = dets[d].type
+            // Three or more icons within 0.2 in the jungle or mid area = a fight or an objective: everybody stands
+            // there, which says nothing about role. In the outer lanes a crowd is the normal 2v2 and still counts.
+            val crowd = dets.count { it !== dets[d] && Math.hypot((it.x - dets[d].x).toDouble(), (it.y - dets[d].y).toDouble()) <= 0.20 }
+            val region = LaneMap.regionAt(dets[d].x, dets[d].y, config.swapLaneSides)
+            val fightArea = region == Region.JUNGLE || region == Region.MID
+            if (!(crowd >= 2 && fightArea)) t.recordLane(dets[d].x, dets[d].y, config)
             confirmIfNeeded(t)
         }
         for (j in dets.indices) {
@@ -75,7 +81,30 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
             it.drop || now - it.lastSeenMs >
                 (if (it.type == IndicatorType.ENEMY) config.expireMs else config.nonEnemyExpireMs)
         }
+        enforceTeamCaps()
         for (t in tracks) t.history.prune(now)
+    }
+
+    /**
+     * A team has five heroes. Indicators first seen without a team colour and later recognised as enemies
+     * can push the count past that, so the limit is enforced after every step: the least valuable
+     * tracks go first (out of sight longest, then recently lost, and only then the visible one with the
+     * fewest sightings).
+     */
+    private fun enforceTeamCaps() {
+        for (type in IndicatorType.values()) {
+            val cap = if (type == IndicatorType.SELF) 1 else config.maxTracksPerType
+            val same = tracks.filter { it.type == type }
+            val excess = same.size - cap
+            if (excess <= 0) continue
+            val order = same.sortedWith(
+                compareBy<MutableTrack>(
+                    { when (it.visibility) { Visibility.UNOBSERVED -> 0; Visibility.RECENTLY_LOST -> 1; else -> 2 } },
+                    { if (it.visibility == Visibility.VISIBLE) it.observationCount.toLong() else it.lastSeenMs }
+                )
+            )
+            tracks.removeAll(order.take(excess).toSet())
+        }
     }
 
     private fun spawn(type: IndicatorType, d: Detection, now: Long) {
@@ -101,11 +130,14 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
 
     private fun snapshot(now: Long): TrackingSnapshot {
         val out = ArrayList<TrackSnapshot>()
+        val roles = RoleAssigner.assign(
+            tracks.filter { it.type == IndicatorType.ENEMY && it.confirmed && it.id != 0 }.associate { it.id to it.laneCounts }
+        )
         for (t in tracks) {
             if (!t.confirmed || t.id == 0) continue
             val last = t.lastObserved ?: continue
             val est = movement.estimate(t.motion)
-            val role = RoleEstimator.estimate(t.laneCounts)
+            val role = roles[t.id]
             val recent = t.history.all().takeLast(5)
             val posConf = if (t.observationCount >= config.minDirectionSamples && recent.isNotEmpty()) {
                 recent.map { it.recognitionConfidence }.average().toFloat()
@@ -130,8 +162,8 @@ class TrackingManager(initialConfig: TrackingConfig = TrackingConfig()) {
                     reacquired = t.reacquired,
                     trail = t.history.window(t.lastSeenMs, config.trailMs),
                     region = LaneMap.regionAt(last.x, last.y, config.swapLaneSides),
-                    role = role.first,
-                    roleConfidence = if (role.first != null) role.second else null
+                    role = role?.role,
+                    roleConfidence = role?.confidence
                 )
             )
         }

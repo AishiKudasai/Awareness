@@ -93,8 +93,14 @@ data class TrackingConfig(
     /** Unobserved allies / player / unclassified icons are forgotten quickly: they are not worth a ghost. */
     val nonEnemyExpireMs: Long = 3_000,
     val swapLaneSides: Boolean = false,
-    val gateBase: Float = 0.04f,
-    val maxSpeed: Float = 0.12f,
+    /**
+     * How far an indicator may move between two analyses and still be the SAME one:
+     * gateBase + maxSpeed * dt. Generous on purpose: dashes and blinks cover ~0.1 of the map in
+     * one or two frames, and a gate that is too tight turns every dash into a "new hero".
+     * Nearest-first matching, class and portrait checks keep close heroes apart.
+     */
+    val gateBase: Float = 0.10f,
+    val maxSpeed: Float = 0.35f,
     val reacquireMaxDist: Float = 0.30f,
     val overlapRadius: Float = 0.07f,
     val maxTracksPerType: Int = 5,
